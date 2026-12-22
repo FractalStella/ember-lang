@@ -1,0 +1,48 @@
+class Guard : Node
+
+signal noise;
+string log = "";
+
+state Idle { }
+
+state Chase {
+    int steps = 0;
+
+    enter() {
+        after 0.10s log += "after ";
+        every 0.04s steps++;
+        wait_time();
+        wait_signal();
+    }
+
+    void wait_time() {
+        await 0.10s;
+        log += "time ";
+    }
+
+    void wait_signal() {
+        await noise;
+        log += "signal ";
+    }
+}
+
+void forever() {
+    after 0.10s log += "node-after ";
+    await 0.10s;
+    log += "node-time ";
+}
+
+void free_in_after() {
+    after 0.02s free();
+}
+
+void wait_for(Guard other) {
+    await other.noise;
+    log += "heard ";
+}
+
+// Written in a state: waits for another function of that state.
+void nested() {
+    await wait_time();
+    log += "nested ";
+}

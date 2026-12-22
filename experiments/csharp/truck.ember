@@ -1,0 +1,23 @@
+class Truck : Node2D
+
+int fuel = 10;
+int trips = 0;
+signal empty(int trips);
+
+int drive(int cost) {
+    trips++;
+    fuel -= cost;
+    if (fuel <= 0) empty.emit(trips);
+    return fuel;
+}
+
+void ready() {
+    Tank tank = $Tank;
+    tank.Hit.connect((int damage) => print("Ember hears the C# signal: ", damage));
+    print("Ember calls C#: ", tank.Shoot(4), ", armor ", tank.Armor);
+    Node other = Tank.new();
+    print("is Tank: ", other is Tank);
+    other.free();
+    tank.Use(this);
+    get_tree().quit();
+}

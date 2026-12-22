@@ -1,0 +1,15 @@
+ 1| class_name Weapon
+ 1| extends Item
+ 3| const MAX: int = 12
+ 4| enum Kind { Blade, Bow }
+ 5| var kind: Kind = Kind.Bow
+ 6| var holder: Holder
+ 7| signal swung(damage: int)
+ 9| class Edge:
+10| 	var sharpness: int = 4
+13| var edge: Edge = Edge.new()
+15| func damage() -> int:
+16| 	Score.points += 1
+17| 	var total: int = super.damage() + edge.sharpness
+18| 	swung.emit(total)
+19| 	return total

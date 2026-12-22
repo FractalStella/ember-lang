@@ -1,0 +1,45 @@
+ 1| class_name Guard
+ 1| extends Node
+  | enum __States { Idle, Chase }
+  | var __time := EmberTime.new(self)
+  | var __state := __States.Idle
+  | var __visit: int = 0
+ 3| signal noise
+ 4| var log: String = ""
+ 9| var steps: int = 0
+  | func __go(to: __States) -> void:
+  | 	__time.leave()
+  | 	__visit += 1
+  | 	__state = to
+  | 	if to == __States.Chase:
+ 9| 		steps = 0
+11| 		__Chase_enter()
+11| func __Chase_enter() -> void:
+12| 	__time.after(0.10, true, func() -> void: log += "after ")
+13| 	__time.every(0.04, true, func() -> void: steps += 1)
+14| 	__Chase_wait_time()
+15| 	__Chase_wait_signal()
+18| func __Chase_wait_time() -> void:
+19| 	var __here := __visit
+19| 	await __time.seconds(0.10, true)
+19| 	if __visit != __here:
+19| 		await EmberTime.never()
+20| 	log += "time "
+23| func __Chase_wait_signal() -> void:
+24| 	var __here := __visit
+24| 	await noise
+24| 	if __visit != __here:
+24| 		await EmberTime.never()
+25| 	log += "signal "
+29| func forever() -> void:
+30| 	__time.after(0.10, false, func() -> void: log += "node-after ")
+31| 	await __time.seconds(0.10, false)
+32| 	log += "node-time "
+35| func free_in_after() -> void:
+36| 	__time.after(0.02, false, func() -> void: free())
+39| func wait_for(other: Guard) -> void:
+40| 	await other.noise
+41| 	log += "heard "
+46| func nested() -> void:
+47| 	await __Chase_wait_time()
+48| 	log += "nested "

@@ -1,0 +1,2 @@
+ 2| extends Zombie
+ 4| func bite() -> int: return super.bite() + 1000

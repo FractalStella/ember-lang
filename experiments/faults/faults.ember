@@ -1,0 +1,42 @@
+class Faults : RefCounted
+
+late Node2D body;
+int zero = 0;
+int[] list = [1, 2];
+
+string null_call() {
+    body.rotate(1.0);
+    return "function went on";
+}
+
+string null_field() {
+    body.rotation = 1.0;
+    return "function went on";
+}
+
+string freed_call() {
+    body = new Node2D();
+    body.free();
+    body.rotate(1.0);
+    return "function went on";
+}
+
+string divide() {
+    int x = 5 / zero;
+    return $"function went on with {x}";
+}
+
+string past_the_end() {
+    int x = list[7];
+    return $"function went on with {x}";
+}
+
+// What the compiler could add wherever it can't be sure.
+string checked_null_call() {
+    body.rotate(1.0);
+    return "function went on";
+}
+
+string cost() {
+    // one million calls, plain and checked
+}

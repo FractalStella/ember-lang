@@ -1,0 +1,18 @@
+class Zombie : Node2D
+
+state Idle {
+    enter() {
+        after 2s go Chase;
+    }
+}
+
+state Chase {
+    enter() {
+        grwol();
+        go Idle;
+    }
+}
+
+void growl() {
+    print("grr");
+}

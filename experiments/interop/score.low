@@ -1,0 +1,4 @@
+ 1| class_name ScoreKeeper
+ 1| extends Node
+ 3| var points: int = 0
+ 5| static func doubled(n: int) -> int: return n * 2

@@ -1,0 +1,19 @@
+class Clock : Node
+
+int ticks = 0;
+
+void ready() {
+    every 0.1s tick();
+    after 0.8s print("after, started before the save");
+    slow();
+}
+
+void tick() {
+    ticks++;
+    print("old code, tick ", ticks);
+}
+
+void slow() {
+    await 0.8s;
+    print("await, started before the save");
+}

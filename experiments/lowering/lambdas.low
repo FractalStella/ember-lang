@@ -1,0 +1,72 @@
+ 1| class_name Lambdas
+ 1| extends RefCounted
+  | class __counts_inside:
+  | 	var hits: int
+  | class __sees_outside:
+  | 	var speed: int
+  | class __own_per_turn:
+  | 	var seen: int
+  | class __counter:
+  | 	var n: int
+  | class __leaks:
+  | 	var n: int
+  | 	var again: Callable
+  | class __shared_speed:
+  | 	var total: int
+ 3| func counts_inside() -> int:
+ 4| 	var __s := __counts_inside.new()
+ 4| 	__s.hits = 0
+ 5| 	var hit: Callable = func() -> void: __s.hits += 1
+ 6| 	hit.call()
+ 7| 	hit.call()
+ 8| 	return __s.hits
+11| func sees_outside() -> int:
+12| 	var __s := __sees_outside.new()
+12| 	__s.speed = 1
+13| 	var read: Callable = func() -> int: return __s.speed
+14| 	__s.speed = 5
+15| 	return read.call()
+18| func own_per_turn() -> Array[int]:
+19| 	var all: Array[Callable] = []
+20| 	for i: int in 3:
+21| 		var __s := __own_per_turn.new()
+21| 		__s.seen = i * 10
+22| 		all.append(func() -> int:
+22| 			__s.seen += 1
+22| 			return __s.seen
+22| 		)
+24| 	var __r: Array[int] = []
+24| 	__r.assign(all.map(func(c: Callable) -> int: return c.call()))
+24| 	return __r
+27| func counter() -> Callable:
+28| 	var __s := __counter.new()
+29| 	return func() -> int:
+29| 		__s.n += 1
+29| 		return __s.n
+32| func leaks() -> void:
+33| 	var __s := __leaks.new()
+35| 	__s.again = func() -> void:
+35| 		__s.n += 1
+35| 		if __s.n < 3:
+35| 			__s.again.call()
+36| 	__s.again.call()
+  | # Same source as leaks(): a lambda that calls itself becomes a function that gets the shared variables passed in.
+39| func no_leak() -> void:
+40| 	var __s := __leaks.new()
+42| 	var again: Callable = __no_leak_again.bind(__s)
+43| 	again.call()
+42| func __no_leak_again(__s: __leaks) -> void:
+42| 	__s.n += 1
+42| 	if __s.n < 3:
+42| 		__no_leak_again(__s)
+46| func plain_speed() -> int:
+47| 	var total: int = 0
+48| 	for i: int in 1000000:
+48| 		total += i
+49| 	return total
+52| func shared_speed() -> int:
+53| 	var __s := __shared_speed.new()
+54| 	var show: Callable = func() -> void: print(__s.total)
+55| 	for i: int in 1000000:
+55| 		__s.total += i
+56| 	return __s.total

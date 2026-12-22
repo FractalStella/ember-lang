@@ -1,0 +1,57 @@
+class Lambdas : RefCounted
+
+int counts_inside() {
+    int hits = 0;
+    Callable hit = () => hits++;
+    hit.call();
+    hit.call();
+    return hits;
+}
+
+int sees_outside() {
+    int speed = 1;
+    Callable read = () => speed;
+    speed = 5;
+    return read.call();
+}
+
+int[] own_per_turn() {
+    Callable[] all = [];
+    for (int i in 3) {
+        int seen = i * 10;
+        all.append(() => { seen++; return seen; });
+    }
+    return all.select(c => c.call());
+}
+
+Callable counter() {
+    int n = 0;
+    return () => { n++; return n; };
+}
+
+void leaks() {
+    int n = 0;
+    late Callable again;
+    again = () => { n++; if (n < 3) again.call(); };
+    again.call();
+}
+
+void no_leak() {
+    int n = 0;
+    late Callable again;
+    again = () => { n++; if (n < 3) again.call(); };
+    again.call();
+}
+
+int plain_speed() {
+    int total = 0;
+    for (int i in 1000000) total += i;
+    return total;
+}
+
+int shared_speed() {
+    int total = 0;
+    Callable show = () => print(total);
+    for (int i in 1000000) total += i;
+    return total;
+}

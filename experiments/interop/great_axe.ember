@@ -1,0 +1,3 @@
+class GreatAxe : Axe
+
+override int damage() => base.damage() + 100;

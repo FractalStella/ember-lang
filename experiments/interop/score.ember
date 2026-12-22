@@ -1,0 +1,5 @@
+class ScoreKeeper : Node
+
+int points = 0;
+
+static int doubled(int n) => n * 2;

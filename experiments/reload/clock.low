@@ -1,0 +1,14 @@
+ 1| class_name Clock
+ 1| extends Node
+  | var __time := EmberTime.new(self)
+ 3| var ticks: int = 0
+ 5| func _ready() -> void:
+ 6| 	__time.every(0.1, false, func() -> void: tick())
+ 7| 	__time.after(0.8, false, func() -> void: print("after, started before the save"))
+ 8| 	slow()
+11| func tick() -> void:
+12| 	ticks += 1
+13| 	print("old code, tick ", ticks)
+16| func slow() -> void:
+17| 	await __time.seconds(0.8, false)
+18| 	print("await, started before the save")

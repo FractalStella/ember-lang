@@ -1,0 +1,43 @@
+class Turret : Node2D
+
+[Export(0, 100)] int damage = 5;
+Node2D? target;
+
+int add_up(int count) {
+    int total = 0;
+    for (int i in count) {
+        total += i * damage;
+    }
+    return total;
+}
+
+void null_call() {
+    print("aim");
+    target.rotate(1.0);
+}
+
+int divide(int by) {
+    return damage / by;
+}
+
+void in_lambda() {
+    int hits = 0;
+    Callable hit = () => {
+        hits++;
+        target.rotate(1.0);
+    };
+    hit.call();
+    print("hits: ", hits);
+}
+
+void show_stack() {
+    print_stack();
+}
+
+void after_await() {
+    await 0.05s;
+    // Comments and blank lines only exist here,
+    // so the lines no longer match the lowered code.
+
+    target.rotate(1.0);
+}
