@@ -125,7 +125,7 @@ index 4864112..7635ddb 100644
  	int _vararg_index = -1;
  	int _stack_size = 0;
 diff --git a/modules/gdscript/gdscript_parser.cpp b/modules/gdscript/gdscript_parser.cpp
-index fab86a2..da4c08b 100644
+index fab86a2..fb71649 100644
 --- a/modules/gdscript/gdscript_parser.cpp
 +++ b/modules/gdscript/gdscript_parser.cpp
 @@ -34,6 +34,7 @@
@@ -182,6 +182,18 @@ index fab86a2..da4c08b 100644
  Error GDScriptParser::parse_binary(const Vector<uint8_t> &p_binary, const String &p_script_path) {
  	GDScriptTokenizerBuffer *buffer_tokenizer = memnew(GDScriptTokenizerBuffer);
  	Error err = buffer_tokenizer->set_code_buffer(p_binary);
+@@ -847,6 +871,11 @@ void GDScriptParser::parse_program() {
+ 		max_line = MIN(max_script_doc_line, head->members[0].get_line() - 1);
+ 	}
+ 
++	// Compiled scripts have no comments, and the lines of Ember's can have a mark that makes them huge.
++	if (comments.is_empty()) {
++		max_line = -1;
++	}
++
+ 	int line = 0;
+ 	while (line <= max_line) {
+ 		// Find the start.
 diff --git a/modules/gdscript/gdscript_parser.h b/modules/gdscript/gdscript_parser.h
 index a30902f..c5b851b 100644
 --- a/modules/gdscript/gdscript_parser.h

@@ -69,8 +69,8 @@ Tested in small [experiments](../experiments) with Godot 4.8 and with Forge's ow
 
 | Part | How | Result |
 |---|---|---|
-| Running | Ember compiles to what Godot's GDScript engine runs, straight from the `.ember` file. Scenes point to the `.ember` file | Works, with a patch of about 40 lines in Forge's engine and its export templates |
-| Lines | Godot reports Ember's own file and line, also for breakpoints and stepping | Works, no patch needed |
+| Running | Ember compiles to what Godot's GDScript engine runs, straight from the `.ember` file. Scenes point to the `.ember` file | Works, with a patch of about 100 lines in Forge's engine and its export templates |
+| Lines | Godot reports Ember's own file and line, also for breakpoints and stepping | Works. The same patch keeps stepping out of code that the compiler added |
 | Setup before `ready()` | `$` fields, `when`, `after` and `every` start in the step GDScript uses for `@onready` | `$` fields and `set` blocks work, also when a child class forgets `base.ready()`. The other three use the same step but weren't tried yet |
 | Waiting | A destroyed node, or a state that was left, ends its waiting functions and whoever waits for them | Works. When a function was waiting for another one, two small objects stay in memory each time, until the node is gone |
 | Shared variables in `() =>` | Kept in a small shared box | Works. Shared variables are about 3.5 times slower, others aren't affected. A lambda that calls itself must become a function, or it is never freed |

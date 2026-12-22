@@ -118,7 +118,11 @@ fn variables_have_their_types_and_state() {
 fn numbers_of_enums_have_names() {
     let robot = "enum Mood { Calm, Angry = 5, Wild }\n\nMood mood = Mood.Calm;\n\nvoid ready() {\n    print(mood);‸\n}\n";
     let robot = format!("class Robot : Node\n\n{robot}");
-    let groups = ask(&[("robot.ember", &robot)], |view, _, _| view.variables(&frame(8, "_ready"), &[("mood".into(), "6".into())]));
+    // Another class can have an enum that looks the same.
+    let shop = "class Shop : Node\n\nenum Mood { Open, Busy = 6, Closed }\nMood mood = Mood.Open;\n";
+    let groups = ask(&[("robot.ember", &robot), ("shop.ember", shop)], |view, _, _| {
+        view.variables(&frame(8, "_ready"), &[("mood".into(), "6".into())])
+    });
     assert_eq!(groups[0].variables[0].value.as_deref(), Some("Wild"));
     assert_eq!(groups[0].variables[0].ty, "Robot.Mood");
 }

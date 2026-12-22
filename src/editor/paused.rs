@@ -178,10 +178,13 @@ impl<'p> View<'_, 'p> {
     fn value_name(&self, id: EnumId, value: &str) -> Option<String> {
         let wanted: i64 = value.parse().ok()?;
         let info = self.world().enumeration(id);
-        let written = self.world().project.sources.iter().flat_map(|s| enums(&s.parsed.file));
-        let written = written.filter(|e| e.name.text == info.name && e.values.len() == info.values.len());
+        // Two classes can have an enum of the same name.
+        let written = match info.owner {
+            Some(class) => inner_enums(self.world().written(class)?).find(|e| e.name.text == info.name),
+            None => self.world().project.sources.iter().flat_map(|s| own_enums(&s.parsed.file)).find(|e| e.name.text == info.name),
+        };
         let mut next = Some(0);
-        for (name, value) in &written.last()?.values {
+        for (name, value) in &written?.values {
             next = match value.as_ref().map(number) {
                 Some(known) => known,
                 None => next,
@@ -262,12 +265,13 @@ fn small_function(member: &Member, lines: &Lines, line: u32, text: &str) -> Stri
     name
 }
 
-fn enums(file: &ast::File) -> Vec<&ast::Enum> {
-    let small = |s| if let &ast::Small::Class(ref c) = s { Some(c) } else { None };
-    let members = file.main.iter().chain(file.small.iter().filter_map(small)).flat_map(|c| &c.members);
-    let inside = members.filter_map(|m| if let MemberKind::Enum(e) = &m.kind { Some(e) } else { None });
-    let own = file.small.iter().filter_map(|s| if let ast::Small::Enum(e) = s { Some(e) } else { None });
-    inside.chain(own).collect()
+fn inner_enums(class: &ast::Class) -> impl Iterator<Item = &ast::Enum> {
+    class.members.iter().filter_map(|m| if let MemberKind::Enum(e) = &m.kind { Some(e) } else { None })
+}
+
+/// Those that stand in a file by themselves, outside any class.
+fn own_enums(file: &ast::File) -> impl Iterator<Item = &ast::Enum> {
+    file.small.iter().filter_map(|s| if let ast::Small::Enum(e) = s { Some(e) } else { None })
 }
 
 /// A whole number written in the code.
