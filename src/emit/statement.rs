@@ -445,10 +445,12 @@ impl Maker<'_, '_> {
             m.quietly(|m| m.push("break"));
         });
         if matches!(self.around.last(), Some(Around::Loop | Around::Switch(_))) {
-            self.is_quiet = true;
+            let start = self.out.len();
             self.push(format!("if {again}:"));
             let next = Statement { kind: StatementKind::Continue, span: value.span };
             self.deeper(|m| m.statement(&next));
+            // The `continue` that was written has been a step already.
+            self.quiet_since(start);
         }
     }
 

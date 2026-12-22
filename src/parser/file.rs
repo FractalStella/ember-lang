@@ -301,7 +301,7 @@ impl Parser<'_> {
             self.expect_word("base");
             base = Some(self.arguments());
         }
-        let body = Some(self.body());
+        let body = Some(self.body(false));
         Some(MemberKind::Constructor { function: Function { ty: None, name, parameters, body }, base })
     }
 
@@ -327,16 +327,23 @@ impl Parser<'_> {
             if inside == Inside::Interface {
                 self.error(self.here(), "an interface only lists functions: end this one with ;");
             }
-            Some(self.body())
+            Some(self.body(ty.is_some()))
         };
         Function { ty, name, parameters, body }
     }
 
-    pub(super) fn body(&mut self) -> Body {
+    /// `gives` when it has to give a value: a `switch` there is one.
+    pub(super) fn body(&mut self, gives: bool) -> Body {
         if self.eat("=>") {
-            let line = self.one_line();
+            let start = self.here();
+            let line = if gives && self.is_word("switch") {
+                let value = self.value();
+                self.done(start, StatementKind::Value(value))
+            } else {
+                self.one_line()
+            };
             // A `switch` or `if` ends by itself.
-            if self.before().text(self.source) != "}" || self.is_sign(";") {
+            if !matches!(self.before().text(self.source), "}" | ";") || self.is_sign(";") {
                 self.expect(";");
             }
             return Body::Line(Box::new(line));
@@ -355,10 +362,10 @@ impl Parser<'_> {
         }
         while !self.is_sign("}") && !self.at_end() {
             if self.eat_word("get") {
-                field.get = Some(self.body());
+                field.get = Some(self.body(true));
             } else if self.eat_word("set") {
                 let id = self.id();
-                field.set = Some(Setter { id, body: self.body() });
+                field.set = Some(Setter { id, body: self.body(false) });
             } else {
                 self.error(self.here(), "only get and set go in here");
                 self.next();
@@ -401,7 +408,7 @@ impl Parser<'_> {
         if self.eat("(") {
             names = self.list(")", |p| (p.id(), p.name("this")));
         }
-        When { source, names, body: self.body() }
+        When { source, names, body: self.body(false) }
     }
 
     /// `$Door.opened`: read without the brackets, which hold names and not values.

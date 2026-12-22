@@ -181,9 +181,14 @@ fn colour_tokens(text: &str, tokens: &[Token], meanings: &HashMap<u32, Colour>, 
 /// Whether a value ends right before this token, so a `%` here divides.
 pub(super) fn ends_value(tokens: &[Token], at: usize) -> bool {
     let Some(before) = at.checked_sub(1).map(|i| &tokens[i]) else { return false };
+    let is_member = at.checked_sub(2).is_some_and(|i| matches!(tokens[i].kind, Kind::Sign("." | "?.")));
     match &before.kind {
         Kind::Sign(sign) => matches!(*sign, ")" | "]" | "}"),
-        Kind::Word(word) => !RESERVED.contains(&word.as_str()) && !GAME_WORDS.contains(&word.as_str()) || word == "this",
+        Kind::Word(word) => {
+            !RESERVED.contains(&word.as_str()) && !GAME_WORDS.contains(&word.as_str())
+                || matches!(word.as_str(), "this" | "state")
+                || is_member
+        }
         Kind::End => false,
         _ => true,
     }

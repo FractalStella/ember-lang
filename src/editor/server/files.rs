@@ -39,13 +39,8 @@ impl Files {
             return Some(path.clone());
         }
         let path = path_of(uri)?;
-        let inside = path.strip_prefix(&self.root).ok().map(|p| p.to_path_buf()).or_else(|| {
-            // Windows doesn't care about big and small letters: `c:` is `C:`.
-            let (path, root) = (path.to_string_lossy().replace('\\', "/"), self.root.to_string_lossy().replace('\\', "/"));
-            let same = cfg!(windows) && path.get(..root.len()).is_some_and(|p| p.eq_ignore_ascii_case(&root));
-            same.then(|| PathBuf::from(path[root.len()..].trim_start_matches('/')))
-        })?;
-        Some(format!("res://{}", inside.to_string_lossy().replace('\\', "/")))
+        let slashes = |path: &Path| path.to_string_lossy().replace('\\', "/");
+        Some(format!("res://{}", inside(&slashes(&path), &slashes(&self.root), cfg!(windows))?))
     }
 
     pub fn change(&mut self, method: &str, params: &Json, project: &mut Project) {
@@ -77,18 +72,20 @@ impl Files {
             }
             "textDocument/didClose" => {
                 self.open.remove(&path);
-                self.read(&short, project);
+                // Also a file from a folder that isn't part of the game can be open.
+                let is_part = stamps(&self.root).contains_key(&short);
+                self.read(&short, is_part, project);
             }
             _ => {}
         }
     }
 
-    /// Reads a file from disk again.
-    fn read(&self, short: &str, project: &mut Project) {
-        let path = self.root.join(short);
-        if !path.is_file() {
+    /// Reads a file from disk again, or forgets it when it isn't part of the game any more.
+    fn read(&self, short: &str, is_part: bool, project: &mut Project) {
+        if !is_part {
             return project.remove(short);
         }
+        let path = self.root.join(short);
         let text = if wants_text(short) { std::fs::read(&path).unwrap_or_default() } else { Vec::new() };
         project.add(short, String::from_utf8_lossy(&text).into_owned());
     }
@@ -102,11 +99,19 @@ impl Files {
         let now = stamps(&self.root);
         for short in self.stamps.keys().chain(now.keys()) {
             if now.get(short) != self.stamps.get(short) && !self.is_open(&format!("res://{short}")) {
-                self.read(short, project);
+                self.read(short, now.contains_key(short), project);
             }
         }
         self.stamps = now;
     }
+}
+
+/// The part of a path below a folder. Windows doesn't care about big and small letters: `c:` is `C:`.
+pub fn inside<'a>(path: &'a str, root: &str, any_case: bool) -> Option<&'a str> {
+    let root = root.trim_end_matches('/');
+    let start = path.get(..root.len())?;
+    let is_same = start == root || (any_case && start.eq_ignore_ascii_case(root));
+    path[root.len()..].strip_prefix('/').filter(|_| is_same)
 }
 
 fn stamps(root: &Path) -> BTreeMap<String, Stamp> {
@@ -123,7 +128,12 @@ fn stamps(root: &Path) -> BTreeMap<String, Stamp> {
 
 pub fn uri_of(path: &Path) -> String {
     let text = path.to_string_lossy().replace('\\', "/");
-    let start = if text.starts_with('/') { "file://" } else { "file:///" };
+    // `//server/share` on Windows, `/home`, and `C:/games`
+    let (start, text) = match text.strip_prefix("//") {
+        Some(rest) => ("file://", rest),
+        None if text.starts_with('/') => ("file://", text.as_str()),
+        None => ("file:///", text.as_str()),
+    };
     let mut out = start.to_string();
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || b"/-_.~:".contains(&byte) {
@@ -148,5 +158,10 @@ pub fn path_of(uri: &str) -> Option<PathBuf> {
     let text = String::from_utf8(out).ok()?;
     // `/C:/games` is `C:/games`.
     let has_drive = text.as_bytes().get(2) == Some(&b':');
-    Some(PathBuf::from(if has_drive { &text[1..] } else { &text }))
+    Some(match () {
+        _ if has_drive => PathBuf::from(&text[1..]),
+        _ if text.starts_with('/') => PathBuf::from(text),
+        // A folder of another computer: `file://server/share`
+        _ => PathBuf::from(format!("//{text}")),
+    })
 }

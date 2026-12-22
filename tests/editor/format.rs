@@ -70,6 +70,20 @@ fn texts_and_line_ends_stay() {
 
 /// Every script of the test games is tidy already, or tidying it changes only spaces.
 #[test]
+fn nothing_gets_lost_or_glued_together() {
+    expect("int x = - -a;\n", "int x = - -a;\n");
+    expect("int x = state - 5 + this.to -1;\n", "int x = state - 5 + this.to - 1;\n");
+    expect("int x = -   a - -b;\n", "int x = -a - -b;\n");
+    // What Ember can't read is an error, but it stays.
+    for odd in ["int x = 1 @ 2;\n", "int   x = 5€;\n", "int x = 1; \\\nint y = 2;\n", "int x = 1; @\n", "/* a\n", "int x = 1;\n/*\n"] {
+        let once = format(odd, None);
+        let letters = |text: &str| text.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+        assert_eq!(letters(&once), letters(odd));
+        assert_eq!(format(&once, None), once, "{odd}");
+    }
+}
+
+#[test]
 fn whole_scripts() {
     let mut folders = vec![std::path::PathBuf::from("tests/games")];
     let mut count = 0;

@@ -32,6 +32,10 @@ CASES = {
     "one stop for each time a line runs": (["list.where", "power += n", "hits += times"], [], [
         "int[] big = list.where(n => n > 1);", "power += n;", "power += n;", "hits += times;", FAILED_CHECK]),
     "a `when` stops when it happens": (["when $Button"], [], ["when $Button.pressed => press(1);", FAILED_CHECK]),
+    "nothing stops when an `every` is only set up": (["every 100s hits -= 1;"], [], [FAILED_CHECK]),
+    "through a switch in a loop": (["for (int turn"], ["next"] * 5, [
+        "for (int turn in 2) {", "switch (turn) {", "0 => continue;", "switch (turn) {", "1 => break;", 'print("turned");',
+        FAILED_CHECK]),
     "over": (["int[] list"], ["next"] * 9, [
         "int[] list = [3, 1, 2];", "int[] big = list.where(n => n > 1);", "for (int n in big) {", "power += n;", "power += n;",
         "for (int i in 2) hits++;", "for (int i in 2) hits++;", "$Button.pressed.emit();", "go Awake;", "after 0.05s wake_up();",

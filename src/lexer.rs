@@ -58,7 +58,7 @@ pub struct Lexed {
 }
 
 /// Longest first, so `<<=` is not read as `<<` and `=`.
-const SIGNS: &[&str] = &[
+pub(crate) const SIGNS: &[&str] = &[
     "<<=", ">>=", "==", "!=", "<=", ">=", "&&", "||", "<<", ">>", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "=>", "??",
     "?.", "{", "}", "(", ")", "[", "]", ";", ",", ".", ":", "?", "=", "+", "-", "*", "/", "%", "<", ">", "!", "~", "&", "|", "^",
 ];
@@ -295,10 +295,7 @@ impl Lexer<'_> {
         if c != '\\' {
             return c;
         }
-        let escaped = self.peek().unwrap_or('\0');
-        if escaped == '\n' {
-            return c;
-        }
+        let Some(escaped) = self.peek().filter(|e| *e != '\n') else { return c };
         self.at += escaped.len_utf8();
         match escaped {
             'n' => '\n',

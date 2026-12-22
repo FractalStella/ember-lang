@@ -3,7 +3,6 @@
 
 use super::hover::{gives_name, written_name};
 use super::names::written_parameters;
-use super::suggest::starting_value;
 use super::{Edit, View, each_part, each_value};
 use crate::ast::*;
 use crate::check::world::{Language, MemberKind as Found};
@@ -211,18 +210,15 @@ impl View<'_, '_> {
         let statement = self.statement_around(file, span);
         let variable = statement.and_then(|s| if let StatementKind::Variable(v) = &s.kind { Some(v) } else { None });
         if let (Some(statement), None, true) = (statement, variable, is_name) {
-            out.push(self.fix(
-                file,
-                format!("Only when {code} isn't null"),
-                vec![insert(statement.span.start, format!("if ({code} != null) "))],
-            ));
+            let edits = self.only_when(file, statement.span, &format!("{code} != null"));
+            out.extend(edits.map(|edits| self.fix(file, format!("Only when {code} isn't null"), edits)));
         }
         if text[span.end as usize..].starts_with('.') {
             out.push(self.fix(file, "Use ?.", vec![insert(span.end, "?")]));
         }
         if let Some(variable) = variable.filter(|v| v.otherwise.is_none() && v.value.as_ref().is_some_and(|x| x.span == span)) {
             let leaves = match self.gives_around(file, span) {
-                Some(ty) => format!(" else return {}", starting_value(&ty)),
+                Some(ty) => format!(" else return {}", self.starting_value(&ty)),
                 None => " else return".into(),
             };
             out.push(self.fix(file, format!("Add{leaves}"), vec![insert(span.end, leaves)]));
@@ -231,6 +227,28 @@ impl View<'_, '_> {
             }
         }
         out
+    }
+
+    /// Puts an `if` before a statement. `None` right behind a `=>`, where the line would need a whole new shape.
+    fn only_when(&self, file: usize, statement: Span, condition: &str) -> Option<Vec<Edit>> {
+        let text = &self.source(file).text;
+        let before = self.token_before(file, statement.start)?;
+        let condition = format!("if ({condition}) ");
+        match before.text(text) {
+            "=>" => None,
+            "{" | "}" | ";" => Some(vec![insert(statement.start, condition)]),
+            // The body of another `if`: without `{ }` its `else` would belong to the new one.
+            _ => {
+                let end = statement.end + u32::from(text[statement.end as usize..].starts_with(';'));
+                Some(vec![insert(statement.start, format!("{{ {condition}")), insert(end, " }")])
+            }
+        }
+    }
+
+    /// The last word or sign before a place. Comments don't count.
+    fn token_before(&self, file: usize, at: u32) -> Option<Span> {
+        let tokens = crate::lexer::lex(&self.source(file).text).tokens;
+        tokens.iter().rev().find(|t| t.span.end <= at && t.kind != crate::lexer::Kind::End).map(|t| t.span)
     }
 
     /// The innermost statement around a place.
@@ -259,21 +277,27 @@ impl View<'_, '_> {
 
     /// `data` becomes `data as int ?? 0`.
     fn convert_fix(&self, file: usize, span: Span) -> Option<Fix> {
-        let mut wanted = None;
+        let (mut wanted, mut is_whole) = (None, true);
         each_value(self.source(file), &mut |value| {
             if value.span == span {
                 wanted = self.checked.notes[file].fits.get(&value.id).or(wanted);
+                use ValueKind::*;
+                is_whole &= !matches!(value.kind, Choice { .. } | Fallback { .. } | Binary { .. } | Prefix { .. } | In { .. } | Await(_));
             }
         });
         let ty = wanted?;
-        let start = starting_value(ty);
+        let start = self.starting_value(ty);
         let is_plain = matches!(ty, Type::Bool | Type::Int | Type::Float | Type::Text);
         let added = if is_plain {
             format!(" as {} ?? {start}", self.world().type_name(ty))
         } else {
             format!(" as {}", self.world().type_name(&ty.solid()))
         };
-        Some(self.fix(file, format!("Add{added}"), vec![insert(span.end, added)]))
+        let title = format!("Add{added}");
+        // `as` would only take the last part of `a ? b : c`.
+        let edits =
+            if is_whole { vec![insert(span.end, added)] } else { vec![insert(span.start, "("), insert(span.end, format!("){added}"))] };
+        Some(self.fix(file, title, edits))
     }
 
     // Classes and their members
@@ -347,10 +371,15 @@ impl View<'_, '_> {
         let inner = format!("{indent}    ");
         let close = source.text[..switch.span.end as usize].rfind('}')?;
         let before = source.text[..close].trim_end();
+        let body = format!("\n{inner}{}\n{indent}", self.write_arms(&switch, &missing, &inner));
+        let mut edits = vec![replace(Span::new(before.len(), close), body)];
         // The last arm of a `switch` that gives a value may have no comma yet.
-        let comma = if switch.gives.is_some() && !before.ends_with([',', '{']) { "," } else { "" };
-        let body = format!("{comma}\n{inner}{}\n{indent}", self.write_arms(&switch, &missing, &inner));
-        Some(self.fix(file, format!("Add {}", missing.join(", ")), vec![replace(Span::new(before.len(), close), body)]))
+        if let (Some((_, last)), true) = (switch.arms.last(), switch.gives.is_some())
+            && self.token_before(file, close as u32).is_some_and(|t| t.text(&source.text) != ",")
+        {
+            edits.insert(0, insert(last.end, ","));
+        }
+        Some(self.fix(file, format!("Add {}", missing.join(", ")), edits))
     }
 
     /// The functions that an interface or abstract class asks for.
@@ -364,7 +393,7 @@ impl View<'_, '_> {
                 let parameters = member.owner.and_then(|o| written_parameters(world, o, &member.name)).map(|_| &function.parameters);
                 let shown = super::hover::parameter_list(world, parameters.unwrap_or(&function.parameters));
                 let word = if needs_override { "override " } else { "" };
-                let body = body_of(&function.gives);
+                let body = self.body_of(&function.gives);
                 functions.push(format!("{word}{} {}({shown}) {body}", gives_name(world, &function.gives), member.name));
             }
         }
@@ -418,7 +447,8 @@ impl View<'_, '_> {
             }
             _ => {}
         });
-        let here = self.member_around(file, span).map(|(class, _)| class);
+        let around = self.member_around(file, span);
+        let here = around.map(|(class, _)| class);
         let class = target.map_or(here, |t| match notes.ty(t.id) {
             Type::Name(inner) => inner.class(),
             ty => ty.class(),
@@ -434,7 +464,12 @@ impl View<'_, '_> {
             let is_statement =
                 matches!(self.statement_around(file, span), Some(Statement { kind: StatementKind::Value(v), .. }) if v.id == value.id);
             let gives = notes.fits.get(&value.id).filter(|t| !is_statement && !t.is_unknown()).cloned().unwrap_or(Type::Void);
-            let function = format!("{} {name}({}) {}", gives_name(world, &gives), self.guess_parameters(file, arguments), body_of(&gives));
+            // Called with the name of the class, or from a function that has no `this`.
+            let by_name = target.is_some_and(|t| matches!(notes.ty(t.id), Type::Name(_)));
+            let is_static = by_name || (target.is_none() && around.is_some_and(|(_, m)| m.modifiers.is_static));
+            let word = if is_static { "static " } else { "" };
+            let function =
+                format!("{word}{} {name}({}) {}", gives_name(world, &gives), self.guess_parameters(file, arguments), self.body_of(&gives));
             if let Some(edit) = self.add_members(class, &[function]) {
                 let place = if here == Some(class) { String::new() } else { format!(" in {}", script.name) };
                 out.push(self.fix(script.file, format!("Create {name}(){place}"), vec![edit]));
@@ -484,11 +519,11 @@ impl View<'_, '_> {
             }
         });
         let body = body?;
-        let head = source.text[..body.start as usize].trim_end().len();
-        let indent = self.indent_at(file, head as u32);
+        let head = self.token_before(file, body.start)?.end;
+        let indent = self.indent_at(file, head);
         // Anything behind it on the line, like a comment, stays there.
         let line = source.text[body.end as usize..].find('\n').map_or(source.text.len(), |i| body.end as usize + i);
-        Some(self.fix(file, "Add { }", vec![insert(head as u32, " {"), insert(line as u32, format!("\n{indent}}}"))]))
+        Some(self.fix(file, "Add { }", vec![insert(head, " {"), insert(line as u32, format!("\n{indent}}}"))]))
     }
 
     // Asked for without a problem
@@ -507,11 +542,11 @@ impl View<'_, '_> {
         let (_, member) = self.member_around(file, span)?;
         Some(self.fix(file, "Make it private", vec![insert(member.span.start, "private ")]))
     }
-}
 
-fn body_of(gives: &Type) -> String {
-    match gives {
-        Type::Void => "{\n    \n}".into(),
-        _ => format!("{{\n    return {};\n}}", starting_value(gives)),
+    fn body_of(&self, gives: &Type) -> String {
+        match gives {
+            Type::Void => "{\n    \n}".into(),
+            _ => format!("{{\n    return {};\n}}", self.starting_value(gives)),
+        }
     }
 }

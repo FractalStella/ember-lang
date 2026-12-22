@@ -90,3 +90,28 @@ fn every_place() {
         });
     }
 }
+
+/// Odd ends of files, in Ember and in what is next to it.
+#[test]
+fn unfinished_files() {
+    let deep = |open: &str| format!("func go():\n\tprint({}\n", open.repeat(5000));
+    let scripts = ["\"\\", "\"\\u", "$\"\\", "$\"{\"\\", "$'", "'\\"].map(|end| format!("class A : Node\n\nstring s = {end}"));
+    let others = ["func hit(", "func hit(a", "func (", "class_name", "enum {", "class X:"].map(|t| t.to_string());
+    let others = others.into_iter().chain(["(", "[", "a[", "a.b(", "func(x = "].map(deep)).chain([format!("var a: {}", "A[".repeat(5000))]);
+    let others: Vec<String> = others.collect();
+    for (i, other) in others.iter().enumerate() {
+        let script = &scripts[i % scripts.len()];
+        let mut project = Project::default();
+        project.add("a.ember", script.clone());
+        project.add("b.gd", other.clone());
+        project.add("c.gd", format!("class_name C\nextends Node\n{other}"));
+        project.add("d.tscn", "[node name=\"A\" groups=[\"x\ntext = \"[".into());
+        GODOT.with(|godot| {
+            let checked = check::check(&project, godot);
+            let view = View::new(&checked);
+            everything(&view, "res://a.ember", script.len() as u32);
+            whole_file(&view, "res://a.ember");
+            assert_eq!(view.others().len(), 3);
+        });
+    }
+}

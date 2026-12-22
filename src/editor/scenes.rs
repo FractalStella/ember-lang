@@ -4,6 +4,7 @@
 use super::gdscript::Others;
 use super::names::{Named, Thing};
 use crate::check::world::{Language, World};
+use crate::project::scene::{Part, sections};
 use crate::source::Span;
 use crate::types::ClassId;
 use std::collections::HashMap;
@@ -16,9 +17,8 @@ pub fn read(world: &World, path: &str, text: &str) -> Others {
     reader.animated = players.map(|n| n.path.rsplit_once('/').map_or("", |(parent, _)| parent).to_string()).collect();
     let mut nodes = nodes.iter();
     for section in sections(text) {
-        let (start, head) = section[0];
-        let kind = head.trim_start_matches('[').split([' ', ']']).next().unwrap_or("");
-        match kind {
+        let (start, head) = (section.head.start, section.head.text);
+        match section.kind {
             "ext_resource" => reader.used_file(start, head),
             "node" => {
                 let Some(node) = nodes.next() else { continue };
@@ -28,7 +28,7 @@ pub fn read(world: &World, path: &str, text: &str) -> Others {
                 }
                 reader.groups(start, head);
                 let class = world.node_class(path, &node.path).filter(|c| world.script(*c).is_some());
-                reader.fields(&section[1..], class);
+                reader.fields(&section.lines, class);
             }
             "connection" => reader.connection(start, head),
             "gd_resource" => {
@@ -39,35 +39,16 @@ pub fn read(world: &World, path: &str, text: &str) -> Others {
                 }
             }
             "resource" | "sub_resource" => {
-                let script = section.iter().find_map(|(_, line)| line.strip_prefix("script = ")).and_then(|v| reader.file_of(v));
-                reader.fields(&section[1..], script.and_then(|s| world.by_path.get(&s)).copied());
+                let script = section.values().into_iter().find(|(key, _)| *key == "script").and_then(|(_, v)| reader.file_of(v));
+                reader.fields(&section.lines, script.and_then(|s| world.by_path.get(&s)).copied());
                 if attribute(start, head, "type").is_some_and(|(_, ty)| ty == "Animation") {
-                    reader.animation(&section[1..]);
+                    reader.animation(&section.lines);
                 }
             }
             _ => {}
         }
     }
     reader.out
-}
-
-type Line<'a> = (usize, &'a str);
-
-/// The lines of each `[head]`, with where they start.
-fn sections(text: &str) -> Vec<Vec<Line<'_>>> {
-    let mut out: Vec<Vec<Line>> = Vec::new();
-    let mut at = 0;
-    for line in text.split_inclusive('\n') {
-        let is_head = line.starts_with('[') && line.trim_end().ends_with(']');
-        let entry = (at, line.trim_end());
-        match out.last_mut().filter(|_| !is_head) {
-            Some(section) => section.push(entry),
-            None if is_head => out.push(vec![entry]),
-            None => {}
-        }
-        at += line.len();
-    }
-    out
 }
 
 /// Where the value of `key="value"` is in a head.
@@ -121,9 +102,9 @@ impl Reader<'_, '_> {
     }
 
     /// `speed = 3.0` below a node or resource with a script.
-    fn fields(&mut self, lines: &[Line], class: Option<ClassId>) {
-        for (start, line) in lines {
-            let Some((name, _)) = line.split_once(" = ") else { continue };
+    fn fields(&mut self, lines: &[Part], class: Option<ClassId>) {
+        for Part { start, text } in lines {
+            let Some((name, _)) = text.split_once(" = ") else { continue };
             let span = Span::new(*start, start + name.len());
             class.iter().for_each(|class| _ = self.member(*class, name, span));
         }
@@ -149,9 +130,9 @@ impl Reader<'_, '_> {
     }
 
     /// `tracks/0/path = NodePath("Door:is_open")` and, for calls, `"method": &"open"` in the keys below it.
-    fn animation(&mut self, lines: &[Line]) {
+    fn animation(&mut self, lines: &[Part]) {
         let mut target = None;
-        for (start, line) in lines {
+        for Part { start, text: line } in lines {
             if let Some(from) = line.find("/path = NodePath(\"").map(|i| i + "/path = NodePath(\"".len()) {
                 let path = line[from..].split('"').next().unwrap_or("");
                 let node = path.split(':').next().unwrap_or("");

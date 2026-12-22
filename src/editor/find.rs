@@ -5,11 +5,11 @@ use super::{Edit, Spot, View};
 use crate::check;
 use crate::check::linq;
 use crate::check::world::{Language, MemberKind};
-use crate::lexer::{self, Kind};
+use crate::lexer::{self, Kind, Piece};
 use crate::parser::RESERVED;
-use crate::source::{Level, Span};
+use crate::source::{Lines, Problem, Span};
 use crate::types::ClassId;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Where a name leads to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -269,7 +269,8 @@ impl View<'_, '_> {
                 out.unsure.entry(spot.path).or_default().push(Edit { span: spot.span, text: new.to_string() });
             }
         }
-        self.try_out(&out)?;
+        self.is_free(&named.thing, new)?;
+        self.try_out(&out, &named.thing, new)?;
         Ok(out)
     }
 
@@ -277,10 +278,9 @@ impl View<'_, '_> {
     pub fn unsure(&self, name: &str) -> Vec<Spot> {
         let mut out = Vec::new();
         for source in &self.world().project.sources {
-            for token in lexer::lex(&source.text).tokens {
-                if matches!(&token.kind, Kind::Text(text) if text == name) {
-                    out.push(Spot { path: source.path.clone(), span: super::names::inside_quotes(token.span) });
-                }
+            for span in texts_in(&source.text, Span::new(0, source.text.len())) {
+                let found = path_parts(span, &source.text).filter(|part| part.text(&source.text) == name);
+                out.extend(found.map(|span| Spot { path: source.path.clone(), span }));
             }
         }
         for (path, others) in self.others() {
@@ -290,8 +290,32 @@ impl View<'_, '_> {
         out
     }
 
-    /// Checks the whole project with the new name in it: nothing may break.
-    fn try_out(&self, rename: &Rename) -> Result<(), String> {
+    /// A class can't have two members of one name, also not with the classes it is built on. GDScript has no other check for it.
+    fn is_free(&self, thing: &Thing, new: &str) -> Result<(), String> {
+        let world = self.world();
+        let owners: Vec<ClassId> =
+            self.family(thing).iter().filter_map(|t| if let Thing::Member { owner, .. } = t { Some(*owner) } else { None }).collect();
+        for (id, class) in world.scripts() {
+            let is_related = owners.iter().any(|o| world.is_built_on(id, *o) || world.is_built_on(*o, id));
+            if is_related && class.members.contains_key(new) {
+                return Err(format!("{} already has {new}", class.name));
+            }
+        }
+        for owner in owners {
+            if world.member(owner, new).is_some() {
+                return Err(format!("{new} is Godot's"));
+            }
+            let godots = world.parent_godot_class(owner);
+            if godots.is_some_and(|g| world.godot.callback(g, new).is_some()) {
+                return Err(format!("Godot calls {new} by itself"));
+            }
+        }
+        let is_in_state = matches!(thing, Thing::Member { state: Some(_), .. });
+        if is_in_state && matches!(new, "enter" | "exit") { Err(format!("a state calls {new} by itself")) } else { Ok(()) }
+    }
+
+    /// Checks the whole project with the new name in it: nothing may break, and every name must still mean the same.
+    fn try_out(&self, rename: &Rename, thing: &Thing, new: &str) -> Result<(), String> {
         let project = self.world().project;
         let mut changed = project.clone();
         for (path, edits) in &rename.sure {
@@ -300,18 +324,111 @@ impl View<'_, '_> {
             }
         }
         let after = check::check(&changed, self.world().godot);
-        let count = |checked: &check::Checked| checked.problems.files.iter().flatten().filter(|p| p.is_error()).count();
-        if count(&after) <= count(self.checked) {
-            return Ok(());
-        }
         for ((before, after), source) in self.checked.problems.files.iter().zip(&after.problems.files).zip(&project.sources) {
-            let new = after.iter().find(|p| p.level == Level::Error && !before.iter().any(|b| b.message == p.message));
-            if let Some(problem) = new {
+            let is_new = |p: &&Problem| p.is_error() && !before.iter().any(|b| b.message == p.message);
+            if let Some(problem) = after.iter().find(is_new) {
                 return Err(format!("that would break {}: {}", source.short_name(), problem.message));
             }
         }
-        Err("that name is taken".into())
+        let count = |checked: &check::Checked| checked.problems.files.iter().flatten().filter(|p| p.is_error()).count();
+        if count(&after) > count(self.checked) {
+            return Err("that name is taken".into());
+        }
+        match self.first_difference(&View::new(&after), rename, thing, new) {
+            None => Ok(()),
+            Some(Spot { path, span }) => {
+                let line = Lines::of(self.text(&path).unwrap_or_default()).line(span.start);
+                let word = span.text(self.text(&path).unwrap_or_default());
+                Err(format!("that name is taken: {word} in {}:{line} would mean something else", path.trim_start_matches("res://")))
+            }
+        }
     }
+
+    /// The first name that means something else after a rename.
+    fn first_difference(&self, after: &View, rename: &Rename, thing: &Thing, new: &str) -> Option<Spot> {
+        let family = self.family(thing);
+        let mut others = self.others().keys().map(|path| (path.to_string(), None)).collect::<Vec<_>>();
+        others.extend((0..self.names.len()).map(|file| (self.source(file).path.clone(), Some(file))));
+        for (path, file) in others {
+            let names = |view: &'_ View| -> Vec<Named> {
+                match file {
+                    Some(file) => view.names(file).to_vec(),
+                    None => view.others().get(path.as_str()).map(|o| o.sure.clone()).unwrap_or_default(),
+                }
+            };
+            let edits = rename.sure.get(&path).map(|e| e.as_slice()).unwrap_or_default();
+            let found: HashSet<(u32, Thing)> = names(after).into_iter().map(|n| (n.span.start, n.thing)).collect();
+            let expected: HashMap<(u32, Thing), Span> =
+                names(self).into_iter().map(|n| ((moved(n.span.start, edits), self.renamed(n.thing, &family, new)), n.span)).collect();
+            let lost = expected.iter().filter(|(name, _)| !found.contains(name)).map(|(_, span)| *span).min_by_key(|s| s.start);
+            if let Some(span) = lost {
+                return Some(Spot { path, span });
+            }
+            // In Ember a name that nobody knew is an error, so it may get a meaning. GDScript has names that only Godot knows.
+            let gained = found.iter().filter(|name| file.is_none() && !expected.contains_key(name)).map(|(at, _)| *at).min();
+            if let Some(at) = gained {
+                let start = moved_back(at, edits);
+                return Some(Spot { path, span: Span { start, end: start + new.len() as u32 } });
+            }
+        }
+        None
+    }
+
+    /// What a thing is called after a rename.
+    fn renamed(&self, thing: Thing, family: &[Thing], new: &str) -> Thing {
+        let is_same = family.contains(&thing);
+        match (thing, family.first()) {
+            (Thing::Member { owner, state, .. }, _) if is_same => Thing::Member { owner, state, name: new.into() },
+            (Thing::State { owner, .. }, _) if is_same => Thing::State { owner, name: new.into() },
+            (Thing::EnumValue(id, _), _) if is_same => Thing::EnumValue(id, new.into()),
+            (Thing::Namespace(_), _) if is_same => Thing::Namespace(new.into()),
+            // The members of a state go with it.
+            (Thing::Member { owner, state: Some(state), name }, Some(Thing::State { owner: first, name: old }))
+                if state == *old && self.world().is_built_on(owner, *first) =>
+            {
+                Thing::Member { owner, state: Some(new.into()), name }
+            }
+            (thing, _) => thing,
+        }
+    }
+}
+
+/// Where a place of a text is after these changes.
+fn moved(at: u32, edits: &[Edit]) -> u32 {
+    let before = edits.iter().filter(|e| e.span.start < at);
+    before.fold(at, |at, e| at + e.text.len() as u32 - (e.span.end - e.span.start))
+}
+
+fn moved_back(at: u32, edits: &[Edit]) -> u32 {
+    let mut edits: Vec<&Edit> = edits.iter().collect();
+    edits.sort_by_key(|e| e.span.start);
+    edits.iter().fold(at, |at, e| if e.span.start < at { at + (e.span.end - e.span.start) - e.text.len() as u32 } else { at })
+}
+
+/// Every plain text in a part of an Ember file, without its quotes. Also those inside the `{ }` of other texts.
+fn texts_in(text: &str, part: Span) -> Vec<Span> {
+    let mut out = Vec::new();
+    for token in lexer::lex_part(text, part).tokens {
+        match &token.kind {
+            Kind::Text(_) => out.push(super::names::inside_quotes(token.span)),
+            Kind::Filled(pieces) => out.extend(pieces.iter().flat_map(|p| match p {
+                Piece::Value { span, .. } => texts_in(text, *span),
+                Piece::Text(_) => Vec::new(),
+            })),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// `Door` and `is_open` of `Door:is_open`
+pub(super) fn path_parts(span: Span, text: &str) -> impl Iterator<Item = Span> {
+    let mut start = span.start;
+    span.text(text).split(':').map(move |part| {
+        let found = Span { start, end: start + part.len() as u32 };
+        start = found.end + 1;
+        found
+    })
 }
 
 /// A text with these parts replaced. They don't overlap.

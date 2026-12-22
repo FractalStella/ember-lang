@@ -1,6 +1,7 @@
 //! The names in GDScript files that Ember knows, for finding references and renaming. GDScript doesn't have to say the type
 //! of a variable: where that leaves doubt, the place goes to `unsure`.
 
+use super::find::path_parts;
 use super::names::{Named, Thing, text_meaning};
 use crate::check::world::{Language, MemberKind, World};
 use crate::source::Span;
@@ -33,7 +34,7 @@ struct Token {
 
 pub fn read(world: &World, path: &str, text: &str) -> Others {
     let Some(class) = world.by_path.get(path).copied() else { return Others::default() };
-    let mut reader = Reader { world, text, tokens: cut(text), at: 0, class, locals: HashMap::new(), out: Others::default() };
+    let mut reader = Reader { world, text, tokens: cut(text), at: 0, class, locals: HashMap::new(), depth: 0, out: Others::default() };
     reader.class_body(0);
     reader.out
 }
@@ -83,6 +84,9 @@ fn cut(text: &str) -> Vec<Token> {
     out
 }
 
+/// More brackets inside each other than any real script has. Going deeper would use up the memory for calls.
+const DEEPEST: usize = 100;
+
 struct Reader<'a, 'p> {
     world: &'a World<'p>,
     text: &'a str,
@@ -91,6 +95,8 @@ struct Reader<'a, 'p> {
     class: ClassId,
     /// `None` when the script doesn't say the type.
     locals: HashMap<String, Option<Type>>,
+    /// How many values the one being read is inside of.
+    depth: usize,
     out: Others,
 }
 
@@ -233,6 +239,21 @@ impl<'a> Reader<'a, '_> {
     }
 
     fn written_type(&mut self) -> Option<Type> {
+        self.deeper(Reader::whole_type)
+    }
+
+    fn deeper(&mut self, read: fn(&mut Self) -> Option<Type>) -> Option<Type> {
+        if self.depth == DEEPEST {
+            self.at += 1;
+            return None;
+        }
+        self.depth += 1;
+        let ty = read(self);
+        self.depth -= 1;
+        ty
+    }
+
+    fn whole_type(&mut self) -> Option<Type> {
         let start = self.token(0)?.span;
         let mut end = start;
         let mut class = None;
@@ -260,6 +281,10 @@ impl<'a> Reader<'a, '_> {
 
     /// One value with everything after its dots, or one sign. Gives its type when that is known.
     fn expression(&mut self) -> Option<Type> {
+        self.deeper(Reader::value)
+    }
+
+    fn value(&mut self) -> Option<Type> {
         let token = self.token(0)?;
         let mut ty = match token.kind {
             Kind::Text => {
@@ -341,8 +366,7 @@ impl<'a> Reader<'a, '_> {
             }
         }
         // `NodePath("Door:is_open")`
-        let from = text.rfind(':').map_or(0, |i| i + 1);
-        self.out.unsure.push((Span { start: span.start + from as u32, end: span.end }, text[from..].to_string()));
+        self.out.unsure.extend(path_parts(span, self.text).map(|part| (part, part.text(self.text).to_string())));
     }
 
     fn is_after(&self, sign: char) -> bool {

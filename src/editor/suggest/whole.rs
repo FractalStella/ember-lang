@@ -7,48 +7,82 @@ use crate::editor::View;
 use crate::editor::hover::{gives_name, parameter_list};
 use crate::editor::names::Thing;
 use crate::editor::place::Place;
+use crate::lexer::{Kind as Token, is_name_part};
 use crate::parser::RESERVED;
 use crate::types::{ClassId, Type};
 
 impl View<'_, '_> {
-    /// Everything a class or state could still write. `after_void`: the `void` stands there already.
-    pub(super) fn whole_functions(&self, file: usize, place: &Place, after_void: bool) -> Vec<Item> {
+    /// Everything a class or state could still write. What stands on the line already isn't written again.
+    pub(super) fn whole_functions(&self, file: usize, place: &Place) -> Vec<Item> {
         let Some(class) = place.class else { return Vec::new() };
         let indent = self.indent_at(file, place.word.start);
-        let has_override = place.word_before(usize::from(after_void)) == "override";
+        let (has_override, ty) = self.written_before(file, place);
+        let has_brackets = self.source(file).text[place.word.end as usize..].trim_start_matches(is_name_part).starts_with('(');
+        // The head without the type, when that is there.
+        let rest = |head: &str, function: &Function| {
+            let written = if ty.is_empty() { 0 } else { gives_name(self.world(), &function.gives).len() };
+            head[written..].trim_start().to_string()
+        };
+        let write = |head: &str, body: &str| {
+            if has_brackets { head.split('(').next().unwrap_or(head).to_string() } else { format!("{head} {body}") }
+        };
+        let fits = |function: &Function| ty.is_empty() || gives_name(self.world(), &function.gives).replace(' ', "") == ty.replace(' ', "");
         let mut items = Vec::new();
         for (member, needs_override) in self.to_override(class, place.state.as_deref()) {
             let MemberKind::Function(function) = &member.kind else { continue };
-            if (after_void && function.gives != Type::Void) || (has_override && !needs_override) {
+            if !fits(function) || (has_override && !needs_override) {
                 continue;
             }
-            let head = self.head(&member.name, function);
-            let body = if function.is_abstract { "{ }".to_string() } else { self.call_base(&member.name, function, &indent) };
+            let head = rest(&self.head(&member.name, function), function);
+            let body =
+                if function.is_abstract { self.empty_body(function, &indent) } else { self.call_base(&member.name, function, &indent) };
             let word = if needs_override && !has_override { "override " } else { "" };
-            let head = if after_void { head.trim_start_matches("void ").to_string() } else { head };
             let mut item =
                 Item::new(&head, Kind::Whole, format!("from {}", member.owner.map_or("", |o| self.world().class_name(o))), FIRST);
             item.doc =
                 member.owner.map(|owner| self.doc(&Thing::Member { owner, state: None, name: member.name.clone() })).unwrap_or_default();
-            items.push(item.writes(format!("{word}{head} {body}")).found_by(&member.name));
+            items.push(item.writes(format!("{word}{}", write(&head, &body))).found_by(&member.name));
         }
         if !has_override {
             for (name, function) in self.callbacks(class, place.state.as_deref()) {
-                if after_void && function.gives != Type::Void {
+                if !fits(&function) {
                     continue;
                 }
-                let head = self.head(&name, &function);
-                let head = if after_void { head.trim_start_matches("void ").to_string() } else { head };
-                items.push(Item::new(&head, Kind::Whole, "Godot calls it", FIRST).writes(format!("{head} {{ }}")).found_by(&name));
+                let head = rest(&self.head(&name, &function), &function);
+                let text = write(&head, &self.empty_body(&function, &indent));
+                items.push(Item::new(&head, Kind::Whole, "Godot calls it", FIRST).writes(text).found_by(&name));
             }
         }
-        if place.state.is_none() && !after_void {
+        if place.state.is_none() && ty.is_empty() {
             for state in self.states_to_override(class) {
                 let text = format!("{}state {state} {{\n{indent}    \n{indent}}}", if has_override { "" } else { "override " });
                 items.push(Item::new(format!("state {state}"), Kind::Whole, "state", FIRST + 1).writes(text).found_by(&state));
             }
         }
         items
+    }
+
+    /// Whether `override` stands before the cursor, and the type behind it: `override int go`
+    fn written_before(&self, file: usize, place: &Place) -> (bool, String) {
+        let mut start = place.tokens.len();
+        while !place.starts && start > 0 {
+            start -= 1;
+            if place.tokens[start].first {
+                break;
+            }
+        }
+        let has_override =
+            place.word_before(0) == "override" || place.tokens.get(start).is_some_and(|t| t.kind == Token::Word("override".into()));
+        let ty = &place.tokens[(start + usize::from(has_override)).min(place.tokens.len())..];
+        let written = ty.first().zip(ty.last()).map(|(a, b)| a.span.to(b.span).text(&self.source(file).text));
+        (has_override, written.unwrap_or_default().to_string())
+    }
+
+    fn empty_body(&self, function: &Function, indent: &str) -> String {
+        match function.gives {
+            Type::Void => "{ }".into(),
+            _ => format!("{{\n{indent}    return {};\n{indent}}}", self.starting_value(&function.gives)),
+        }
     }
 
     fn head(&self, name: &str, function: &Function) -> String {

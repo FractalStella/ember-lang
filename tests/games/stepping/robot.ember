@@ -5,6 +5,8 @@ int hits = 0;
 
 when $Button.pressed => press(1);
 
+every 100s hits -= 1;
+
 void ready() {
     int[] list = [3, 1, 2];
     int[] big = list.where(n => n > 1);
@@ -43,4 +45,11 @@ state Asleep {
 void wake_up() {
     string name = power > 5 ? "strong" : "weak";
     print("awake ", name);
+    for (int turn in 2) {
+        switch (turn) {
+            0 => continue;
+            1 => break;
+        }
+        print("turned");
+    }
 }

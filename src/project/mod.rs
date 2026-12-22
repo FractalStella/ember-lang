@@ -75,6 +75,9 @@ impl Project {
     /// Adds or replaces a file. `path` counts from the game's folder.
     pub fn add(&mut self, path: &str, text: String) {
         let full = format!("res://{path}");
+        // What it was before says nothing about what it is now: a C# class can lose its `[GlobalClass]`.
+        self.scripts.remove(&full);
+        self.resources.remove(&full);
         if !path.ends_with(".ember") && wants_text(path) {
             self.texts.insert(full.clone(), text.clone());
         }
@@ -105,6 +108,10 @@ impl Project {
         self.resources.remove(&full);
         self.texts.remove(&full);
         self.files.remove(&full);
+        if SETTINGS.contains(&path) {
+            let left = SETTINGS.iter().find_map(|s| self.texts.get(&format!("res://{s}")));
+            self.settings = left.map(|text| settings::read(text)).unwrap_or_default();
+        }
     }
 }
 

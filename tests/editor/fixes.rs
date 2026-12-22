@@ -158,6 +158,60 @@ fn habits() {
     expect_code("after 5‸ print(1);", "Change to 5s", "after 5s print(1);");
 }
 
+/// What stands around the code changes what a fix may write.
+#[test]
+fn fixes_fit_their_place() {
+    let title = "Only when friend isn't null";
+    let safe = "if (friend != null) friend.run(1, this);";
+    expect_code("if (health > 0) frie‸nd.run(1, this); else print(1);", title, &format!("if (health > 0) {{ {safe} }} else print(1);"));
+    expect_code("if (health > 0) print(1); else frie‸nd.run(1, this);", title, &format!("if (health > 0) print(1); else {{ {safe} }}"));
+    expect_code("after 1s frie‸nd.run(1, this);", title, &format!("after 1s {{ {safe} }}"));
+    expect_code("print(1); // {\n    frie‸nd.run(1, this);", title, &format!("print(1); // {{\n    {safe}"));
+    let found = fixes(&[("player.ember", "class Player : Node\n\nPlayer? friend;\n\nvoid run() => frie‸nd.run();\n")]);
+    assert_eq!(found.iter().map(|f| &*f.0).collect::<Vec<_>>(), ["Use ?."]);
+
+    expect_code("if (health > 0) // why\n        pri‸nt(1);", "Add { }", "if (health > 0) { // why\n        print(1);\n    }");
+    expect_code("int a = da‸ta;", "Add as int ?? 0", "int a = data as int ?? 0;");
+    let choice = "class Player : Node\n\nvoid run(Variant a, Variant b, bool ok) {\n    int x = ok ?‸ a : b;\n}\n";
+    for (title, text) in fixes(&[("player.ember", choice)]) {
+        let whole = title != "Add as int ?? 0"
+            || text.contains("(ok ? a : b) as int ?? 0")
+            || text.contains("a as int ?? 0 :")
+            || text.contains(": b as int ?? 0;");
+        assert!(whole, "{text}");
+    }
+    let class = "enum Kind { A, B }\nKind kind = Kind.A;\n\n";
+    expect_class(
+        &format!("{class}int run() => swit‸ch (kind) {{\n    Kind.A => 1 // one\n}};"),
+        "Add Kind.B",
+        &format!("{class}int run() => switch (kind) {{\n    Kind.A => 1, // one\n    Kind.B => 0,\n}};"),
+    );
+    let map = ("map.ember", "namespace Game.Map\n\nclass Map : Node\n");
+    expect_in(
+        &[map],
+        "\u{feff}class Player : Node\n\nMa‸p? map;\n",
+        "Add using Game.Map;",
+        "\u{feff}using Game.Map;\n\nclass Player : Node\n\nMap? map;\n",
+    );
+    expect_class("static void run() => hea‸l();", "Create heal()", "static void run() => heal();\n\nstatic void heal() {\n    \n}");
+    expect_class(
+        "static void run() => Player.hea‸l();",
+        "Create heal()",
+        "static void run() => Player.heal();\n\nstatic void heal() {\n    \n}",
+    );
+}
+
+#[test]
+fn new_functions_give_a_value_of_their_type() {
+    let shape = ("shape.ember", "enum Kind { A, B }\n\ninterface IShape\n\nVector3 middle();\nKind kind();\nColor? colour();\n");
+    let before = "class Pla‸yer : Node, IShape\n";
+    let found = fixes(&[shape, ("player.ember", before)]);
+    let text = &found.iter().find(|f| f.0 == "Add the 3 missing functions").unwrap_or_else(|| panic!("{found:?}")).1;
+    assert!(text.contains("return Vector3();") && text.contains("return Kind.A;") && text.contains("return null;"), "{text}");
+    let after = fixes(&[shape, ("player.ember", &format!("‸{text}"))]);
+    assert!(after.is_empty(), "{after:?}");
+}
+
 #[test]
 fn private_and_tidy() {
     let text = "class Player : Node\n\nint he‸alth = 1;\n\nvoid ready() => health++;\n";

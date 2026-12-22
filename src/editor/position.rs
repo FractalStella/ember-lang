@@ -2,21 +2,26 @@
 
 use super::json::Json;
 use crate::source::{Lines, Span};
+use std::cell::Cell;
 
 pub struct Positions<'a> {
     text: &'a str,
     lines: Lines,
+    /// The last place that was asked for, and its column. The next one is often behind it on the same line, and lines can be long.
+    last: Cell<(u32, u32)>,
 }
 
 impl<'a> Positions<'a> {
     pub fn of(text: &'a str) -> Positions<'a> {
-        Positions { text, lines: Lines::of(text) }
+        Positions { text, lines: Lines::of(text), last: Cell::new((0, 0)) }
     }
 
     pub fn position(&self, at: u32) -> Json {
         let line = self.lines.line(at);
         let start = self.lines.start(line).unwrap_or(0);
-        let column = Span { start, end: at }.text(self.text).encode_utf16().count() as u32;
+        let (from, before) = Some(self.last.get()).filter(|(last, _)| start <= *last && *last <= at).unwrap_or((start, 0));
+        let column = before + Span { start: from, end: at }.text(self.text).encode_utf16().count() as u32;
+        self.last.set((at, column));
         Json::object([("line", (line - 1).into()), ("character", column.into())])
     }
 

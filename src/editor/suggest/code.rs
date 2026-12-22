@@ -96,10 +96,7 @@ impl View<'_, '_> {
         let e = world.enumeration(id);
         let typed = word.text(&self.source(file).text).to_lowercase();
         let make = |value: &String| {
-            // Godot's own values for the whole project stand alone: `KEY_SPACE`.
-            let is_alone = e.is_godot && e.owner.is_none();
-            let label = if is_alone { value.clone() } else { format!("{}.{value}", e.name) };
-            let item = Item::new(label, Kind::EnumValue, &e.name, FIRST);
+            let item = Item::new(self.enum_value(id, value), Kind::EnumValue, &e.name, FIRST);
             if value.to_lowercase().starts_with(&typed) { item.found_by(value) } else { item }
         };
         e.values.iter().map(make).collect()
@@ -209,17 +206,14 @@ impl View<'_, '_> {
         if place.sign_before(0) == "[" {
             return self.tags();
         }
-        if place.word_before(0) == "void" {
-            return self.whole_functions(file, place, true);
-        }
         if !place.starts {
             return if place.sign_before(0) == "<" || (place.sign_before(0) == "," && place.around == Around::Members) {
                 self.types(file, place, false)
             } else {
-                Vec::new()
+                self.whole_functions(file, place)
             };
         }
-        let mut items = self.whole_functions(file, place, false);
+        let mut items = self.whole_functions(file, place);
         if place.word_before(0) == "override" {
             return items;
         }
@@ -283,7 +277,11 @@ impl View<'_, '_> {
                 Part::Value(v) => match &v.kind {
                     ValueKind::Switch { value, arms } => {
                         let done = arms.iter().map(|(patterns, value)| (patterns.as_slice(), value.span)).collect();
-                        Switch { span: v.span, subject: value, arms: done, gives: Some(self.checked.notes[file].ty(v.id).clone()) }
+                        // Without an arm yet, only what it is for says the type.
+                        let notes = &self.checked.notes[file];
+                        let own = Some(notes.ty(v.id)).filter(|t| !matches!(t, Type::Unknown | Type::Null | Type::Void));
+                        let gives = own.or(notes.fits.get(&v.id)).cloned().unwrap_or(Type::Unknown);
+                        Switch { span: v.span, subject: value, arms: done, gives: Some(gives) }
                     }
                     _ => return,
                 },
@@ -302,18 +300,38 @@ impl View<'_, '_> {
         let text = &self.source(file).text;
         let done: Vec<&str> =
             switch.arms.iter().flat_map(|a| a.0).map(|p| p.span.text(text).rsplit('.').next().unwrap_or("").trim()).collect();
-        let is_alone = e.is_godot && e.owner.is_none();
-        let missing = e.values.iter().filter(|v| !done.contains(&v.as_str()));
-        missing.map(|v| if is_alone { v.clone() } else { format!("{}.{v}", e.name) }).collect()
+        e.values.iter().filter(|v| !done.contains(&v.as_str())).map(|v| self.enum_value(id, v)).collect()
     }
 
     /// The arms as text. The first one starts right where the cursor is.
     pub fn write_arms(&self, switch: &Switch, names: &[String], indent: &str) -> String {
         let arms: Vec<String> = match &switch.gives {
             None => names.iter().map(|n| format!("{n} => {{ }}")).collect(),
-            Some(ty) => names.iter().map(|n| format!("{n} => {},", starting_value(ty))).collect(),
+            Some(ty) => names.iter().map(|n| format!("{n} => {},", self.starting_value(ty))).collect(),
         };
         arms.join(&format!("\n{indent}"))
+    }
+
+    /// What a value of this type is before anybody fills it. An object has no such value: `null` is an error there, for the
+    /// user to fill in.
+    pub fn starting_value(&self, ty: &Type) -> String {
+        match ty {
+            Type::Bool => "false".into(),
+            Type::Int => "0".into(),
+            Type::Float => "0.0".into(),
+            Type::Text => "\"\"".into(),
+            Type::List(_) => "[]".into(),
+            Type::Dictionary(_) => "{}".into(),
+            Type::Value(name) => format!("{name}()"),
+            Type::Enum(id) => self.world().enumeration(*id).values.first().map_or("null".into(), |v| self.enum_value(*id, v)),
+            _ => "null".into(),
+        }
+    }
+
+    /// `Kind.Food`. Godot's own values for the whole project stand alone: `KEY_SPACE`.
+    fn enum_value(&self, id: EnumId, value: &str) -> String {
+        let e = self.world().enumeration(id);
+        if e.is_godot && e.owner.is_none() { value.into() } else { format!("{}.{value}", e.name) }
     }
 
     /// The spaces at the start of a line.
@@ -348,17 +366,4 @@ pub struct Switch<'a> {
     pub arms: Vec<(&'a [Value], Span)>,
     /// The type it gives, for one that is a value.
     pub gives: Option<Type>,
-}
-
-/// What a value of this type is before anybody fills it.
-pub fn starting_value(ty: &Type) -> &'static str {
-    match ty {
-        Type::Bool => "false",
-        Type::Int => "0",
-        Type::Float => "0.0",
-        Type::Text => "\"\"",
-        Type::List(_) => "[]",
-        Type::Dictionary(_) => "{}",
-        _ => "null",
-    }
 }

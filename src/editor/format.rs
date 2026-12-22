@@ -79,7 +79,8 @@ fn format(text: &str, choices: HashSet<u32>) -> Vec<Edit> {
         let next = pieces[i..].iter().find_map(|p| p.token);
         let old = gap.text(text);
         let new = formatter.gap(i.checked_sub(1).map(|i| &pieces[i]), piece, next, old);
-        if new != old {
+        // Letters that Ember doesn't know aren't pieces, but nobody wants to lose them.
+        if new != old && old.trim().is_empty() {
             edits.push(Edit { span: gap, text: new });
         }
         if let Some(token) = piece.token {
@@ -90,8 +91,8 @@ fn format(text: &str, choices: HashSet<u32>) -> Vec<Edit> {
     // One line end after the last line, and no spaces.
     let rest = Span { start: end, end: text.len() as u32 };
     let kept = line_ends(rest.text(text));
-    let kept = if kept.is_empty() && !pieces.is_empty() { "\n".into() } else { kept };
-    if kept != rest.text(text) {
+    let kept = if kept.is_empty() && !text[..end as usize].ends_with('\n') && !pieces.is_empty() { "\n".into() } else { kept };
+    if kept != rest.text(text) && rest.text(text).trim().is_empty() {
         edits.push(Edit { span: rest, text: kept });
     }
     edits
@@ -219,6 +220,11 @@ impl Formatter {
         let ends_type = self.ends.contains(&a) || (left == "?" && !self.choices.contains(&self.tokens[a].span.start));
         let keep = if had { ONE } else { NONE };
         let is_choice = |i: usize| self.choices.contains(&self.tokens[i].span.start);
+        // `- -a` isn't `--a`.
+        let joined = format!("{left}{right}");
+        if self.types == 0 && !left.is_empty() && lexer::SIGNS.iter().any(|s| s.len() > left.len() && joined.starts_with(s)) {
+            return ONE;
+        }
         match (left, right) {
             // `{ }` and `{}` are both fine.
             ("{", "}") | ("(", ")") | ("[", "]") => return if left == "{" { keep } else { NONE },

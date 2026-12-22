@@ -11,7 +11,7 @@ use super::{Edit, View};
 use crate::check::world::Member;
 use crate::source::Span;
 use crate::types::{ClassId, Type};
-pub use code::{Switch, starting_value};
+pub use code::Switch;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -77,7 +77,7 @@ impl View<'_, '_> {
         let (span, mut items) = match self.inside(file, at) {
             Inside::Nothing => return nothing,
             Inside::Text { place, written } => (word_before(text, at), self.texts(&place, &written)),
-            Inside::Node { place, written, unique } => (word_before(text, at), self.nodes(&place, &written, unique)),
+            Inside::Node { place, written, unique } => (word_before(text, at), self.nodes(file, &place, &written, unique)),
             Inside::Code(place) => (place.word, self.code(file, &place)),
         };
         let typed = span.text(text).to_lowercase();
@@ -139,6 +139,8 @@ impl View<'_, '_> {
             }
             start = above;
         }
+        // Some programs start a file with an invisible mark, and it has to stay in front.
+        let start = if start == 0 && source.text.starts_with('\u{feff}') { '\u{feff}'.len_utf8() } else { start };
         Edit { span: Span::new(start, start), text: format!("using {namespace};\n\n") }
     }
 

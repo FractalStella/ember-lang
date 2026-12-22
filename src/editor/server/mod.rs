@@ -1,8 +1,9 @@
 //! Talks with an editor over the language server protocol: `ember editor` reads questions from its input and writes the
-//! answers to its output. The project is checked again after each change, before anything is answered.
+//! answers to its output. Everything that was typed meanwhile goes into the project first, then it is checked once, and then
+//! the questions are answered.
 
 mod answers;
-mod files;
+pub mod files;
 
 use super::View;
 use super::json::Json;
@@ -12,8 +13,10 @@ use crate::godot::Godot;
 use crate::project::Project;
 use crate::source::{Level, Problem};
 use files::Files;
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, Read, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
@@ -22,6 +25,13 @@ use std::time::Duration;
 const PAUSE: Duration = Duration::from_millis(300);
 /// How often the game's folder is looked at for changes by other programs.
 const LOOK: Duration = Duration::from_millis(1500);
+/// No message is this long: its head was damaged.
+const LONGEST: u64 = 1 << 28;
+
+/// What the protocol calls a question that was taken back, one about a text that has changed since, and a mistake in here.
+const CANCELLED: i32 = -32800;
+const OLD: i32 = -32801;
+const BROKEN: i32 = -32603;
 
 /// Answers until the editor says to stop, or is gone.
 pub fn run(input: impl Read + Send + 'static, output: impl Write) -> Result<(), String> {
@@ -34,8 +44,16 @@ pub fn run(input: impl Read + Send + 'static, output: impl Write) -> Result<(), 
             }
         }
     });
-    let mut server =
-        Server { messages, held: None, output: Box::new(output), files: None, client: Json::Null, sent: HashMap::new(), stops: false };
+    let mut server = Server {
+        messages,
+        waiting: VecDeque::new(),
+        output: Box::new(output),
+        files: None,
+        client: Json::Null,
+        sent: HashMap::new(),
+        note: RefCell::default(),
+        stops: false,
+    };
     server.work()
 }
 
@@ -52,14 +70,16 @@ fn read_message(input: &mut impl BufRead) -> Option<Json> {
             if line.is_empty() {
                 break;
             }
-            if let Some((name, value)) = line.split_once(':')
-                && name.eq_ignore_ascii_case("Content-Length")
-            {
-                length = value.trim().parse().ok()?;
+            // Looked for in the whole line: what is left of a damaged message can stand before it.
+            const LENGTH: &str = "content-length:";
+            if let Some(at) = line.to_ascii_lowercase().rfind(LENGTH) {
+                length = line[at + LENGTH.len()..].trim().parse().ok().filter(|l| *l <= LONGEST).unwrap_or(0);
             }
         }
-        let mut body = vec![0; length];
-        input.read_exact(&mut body).ok()?;
+        let mut body = Vec::new();
+        if input.take(length).read_to_end(&mut body).ok()? as u64 != length {
+            return None;
+        }
         // Something that isn't JSON is skipped: the next message can still be good.
         if let Some(message) = Json::read(&String::from_utf8_lossy(&body)) {
             return Some(message);
@@ -70,21 +90,27 @@ fn read_message(input: &mut impl BufRead) -> Option<Json> {
 struct Server<'o> {
     messages: Receiver<Json>,
     /// Read, but not answered yet.
-    held: Option<Json>,
+    waiting: VecDeque<Json>,
     output: Box<dyn Write + 'o>,
     files: Option<Files>,
     /// What the editor can do.
     client: Json,
     /// The problems the editor has for each file, so only what changed is sent.
     sent: HashMap<String, String>,
+    /// What the user has to know besides the answer to a question.
+    note: RefCell<Option<String>>,
     stops: bool,
 }
 
 /// Why a round of answers ended.
 enum End {
-    Changed(Json),
-    OnDisk,
+    Changed,
     Stop,
+}
+
+/// A mistake in Ember itself may cost an answer, but never the whole editor side: the next letter that is typed can be fine.
+fn safely<T>(work: impl FnOnce() -> T) -> Option<T> {
+    catch_unwind(AssertUnwindSafe(work)).ok()
 }
 
 impl Server<'_> {
@@ -92,75 +118,102 @@ impl Server<'_> {
         let godot = Godot::load();
         let mut project = Project::default();
         loop {
-            let end = {
-                let checked = check::check(&project, &godot);
-                let view = View::new(&checked);
-                self.send_problems(&view, false)?;
-                self.answer(&view)?
-            };
-            match end {
-                End::Stop => return Ok(()),
-                End::OnDisk => {}
-                End::Changed(message) => self.change(&message, &mut project)?,
-            }
-            // Everything that was typed meanwhile, before checking again.
-            while self.held.is_none()
-                && let Ok(message) = self.messages.try_recv()
-            {
-                if is_change(&message) {
-                    self.change(&message, &mut project)?;
-                } else {
-                    self.held = Some(message);
-                }
+            self.gather()?;
+            while let Some(message) = self.next_change()? {
+                safely(|| self.change(&message, &mut project)).unwrap_or(Ok(()))?;
             }
             if let Some(files) = &mut self.files {
-                files.look(&mut project);
+                safely(|| files.look(&mut project));
+            }
+            let checked = safely(|| check::check(&project, &godot));
+            let view = checked.as_ref().map(View::new);
+            if let Some(view) = &view {
+                safely(|| self.send_problems(view, false)).unwrap_or(Ok(()))?;
+            }
+            if let End::Stop = self.answer(view.as_ref())? {
+                return Ok(());
             }
         }
     }
 
-    /// Answers questions until something changes.
-    fn answer(&mut self, view: &View) -> Result<End, String> {
+    /// Reads everything that has come, without waiting. Questions that the editor takes back are gone.
+    fn gather(&mut self) -> Result<(), String> {
+        while let Ok(message) = self.messages.try_recv() {
+            if message.get("method").text() != Some("$/cancelRequest") {
+                self.waiting.push_back(message);
+                continue;
+            }
+            let id = message.get("params").get("id").to_string();
+            let taken_back = self.waiting.iter().position(|m| !m.get("id").is_null() && m.get("id").to_string() == id);
+            if let Some(question) = taken_back.and_then(|i| self.waiting.remove(i)) {
+                self.reply(&question, Err((CANCELLED, "taken back".into())))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The next change of the project. Questions about the text as it was before are of no use to anybody any more.
+    fn next_change(&mut self) -> Result<Option<Json>, String> {
+        let Some(mut at) = self.waiting.iter().position(is_change) else { return Ok(None) };
+        let file = |message: &Json| message.get("params").get("textDocument").get("uri").text().map(|t| t.to_string());
+        let changed = file(&self.waiting[at]);
+        for i in (0..at).rev() {
+            if changed.is_some() && file(&self.waiting[i]) == changed {
+                let question = self.waiting.remove(i).unwrap_or(Json::Null);
+                self.reply(&question, Err((OLD, "the text has changed since".into())))?;
+                at -= 1;
+            }
+        }
+        Ok(self.waiting.remove(at))
+    }
+
+    /// Answers questions until something changes. There is no `view` when the check went wrong.
+    fn answer(&mut self, view: Option<&View>) -> Result<End, String> {
         let mut has_hints = false;
         loop {
-            let wait = if has_hints { LOOK } else { PAUSE };
-            let message = match self.held.take().map_or_else(|| self.messages.recv_timeout(wait), Ok) {
-                Ok(message) => message,
-                Err(RecvTimeoutError::Disconnected) => return Ok(End::Stop),
-                Err(RecvTimeoutError::Timeout) if !has_hints => {
-                    self.send_problems(view, true)?;
-                    has_hints = true;
-                    continue;
-                }
-                Err(RecvTimeoutError::Timeout) => {
-                    if self.files.as_ref().is_some_and(|f| f.has_changed()) {
-                        return Ok(End::OnDisk);
-                    }
-                    continue;
-                }
-            };
-            if is_change(&message) {
-                return Ok(End::Changed(message));
+            self.gather()?;
+            if self.waiting.iter().any(is_change) {
+                return Ok(End::Changed);
             }
+            let Some(message) = self.waiting.pop_front() else {
+                match self.messages.recv_timeout(if has_hints { LOOK } else { PAUSE }) {
+                    Ok(message) => self.waiting.push_back(message),
+                    Err(RecvTimeoutError::Disconnected) => return Ok(End::Stop),
+                    Err(RecvTimeoutError::Timeout) if !has_hints => {
+                        view.and_then(|view| safely(|| self.send_problems(view, true))).unwrap_or(Ok(()))?;
+                        has_hints = true;
+                    }
+                    Err(RecvTimeoutError::Timeout) if self.files.as_ref().is_some_and(|f| f.has_changed()) => return Ok(End::Changed),
+                    Err(RecvTimeoutError::Timeout) => {}
+                }
+                continue;
+            };
             let method = message.get("method").text().unwrap_or_default();
             match method {
                 "exit" => return Ok(End::Stop),
                 "shutdown" => self.stops = true,
                 _ => {}
             }
-            let id = message.get("id").clone();
-            if id.is_null() || method.is_empty() {
-                continue; // News, or an answer to a question that was never asked.
+            let went_wrong = || Err((BROKEN, "ember made a mistake here".to_string()));
+            let answer = safely(|| self.ask(view, method, message.get("params"))).unwrap_or_else(went_wrong);
+            self.reply(&message, answer)?;
+            if let Some(note) = self.note.take() {
+                self.tell("window/showMessage", Json::object([("type", 2.into()), ("message", note.into())]))?;
             }
-            let answer = Json::object([("jsonrpc", "2.0".into()), ("id", id)]);
-            let answer = match self.ask(view, method, message.get("params")) {
-                Ok(result) => answer.with("result", result),
-                Err((code, message)) => {
-                    answer.with("error", Json::object([("code", Json::Number(code.into())), ("message", message.into())]))
-                }
-            };
-            self.send(&answer)?;
         }
+    }
+
+    /// Answers a question. News from the editor needs no answer, and neither does an answer to what was never asked.
+    fn reply(&mut self, question: &Json, answer: Result<Json, (i32, String)>) -> Result<(), String> {
+        let id = question.get("id").clone();
+        if id.is_null() || question.get("method").is_null() {
+            return Ok(());
+        }
+        let reply = Json::object([("jsonrpc", "2.0".into()), ("id", id)]);
+        self.send(&match answer {
+            Ok(result) => reply.with("result", result),
+            Err((code, message)) => reply.with("error", Json::object([("code", Json::Number(code.into())), ("message", message.into())])),
+        })
     }
 
     fn send(&mut self, message: &Json) -> Result<(), String> {
@@ -180,8 +233,7 @@ impl Server<'_> {
             self.client = params.get("capabilities").clone();
             let folder = params.get("workspaceFolders").list().first().map(|f| f.get("uri"));
             let folder = folder.and_then(|f| f.text()).or(params.get("rootUri").text()).and_then(files::path_of);
-            let answer = Json::object([("jsonrpc", "2.0".into()), ("id", message.get("id").clone()), ("result", self.offers())]);
-            self.send(&answer)?;
+            self.reply(message, Ok(self.offers()))?;
             let Some(folder) = folder else { return Ok(()) };
             match Project::load(Path::new(&folder)) {
                 Ok(loaded) => *project = loaded,

@@ -2,10 +2,10 @@
 
 use ember::editor::json::Json;
 use ember::editor::position::Positions;
-use ember::editor::server;
+use ember::editor::server::{self, files};
 use ember::source::Span;
 use std::io::{BufRead, BufReader, PipeReader, PipeWriter, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const ENEMY: &str = "class Enemy : Node2D\n\nint health = 100;\n\nvoid hit(int power) {\n    health -= power;\n}\n";
 const DOOR: &str = "class Door : Node2D\n\nEnemy? guard;\n\nvoid ready() {\n    guard?.hit(5); // «é» 😀\n}\n";
@@ -23,11 +23,16 @@ struct Editor {
 
 impl Editor {
     fn start(name: &str, files: &[(&str, &str)]) -> Editor {
+        Editor::that_can(name, Json::Null, files)
+    }
+
+    fn that_can(name: &str, capabilities: Json, files: &[(&str, &str)]) -> Editor {
         let folder = std::env::temp_dir().join(format!("ember editor {name} {}", std::process::id()));
         _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("project.godot"), "").unwrap();
         for (path, text) in files {
+            std::fs::create_dir_all(folder.join(path).parent().unwrap()).unwrap();
             std::fs::write(folder.join(path), text).unwrap();
         }
         let (questions, input) = std::io::pipe().unwrap();
@@ -35,7 +40,7 @@ impl Editor {
         std::thread::Builder::new().stack_size(64 << 20).spawn(|| server::run(questions, answers)).unwrap();
         let mut editor = Editor { folder, input, output: BufReader::new(output), last_id: 0, problems: Vec::new() };
         let uri = editor.uri("");
-        let answer = editor.ask("initialize", object([("rootUri", uri.into()), ("capabilities", Json::Null)]));
+        let answer = editor.ask("initialize", object([("rootUri", uri.into()), ("capabilities", capabilities)]));
         assert!(answer.get("capabilities").get("renameProvider").get("prepareProvider").is_true());
         editor.tell("initialized", Json::Null);
         editor
@@ -233,6 +238,109 @@ fn sees_what_other_programs_change() {
     editor.waits_for("door.ember", |m| m.iter().any(|m| m.contains("hit")));
     std::fs::remove_file(editor.folder.join("enemy.ember")).unwrap();
     editor.waits_for("door.ember", |m| m.iter().any(|m| m.contains("Enemy") && !m.contains("hit")));
+}
+
+/// Somebody types faster than a check takes: only the last text counts, but every question gets an answer.
+#[test]
+fn keeps_up_with_fast_typing() {
+    let mut editor = Editor::start("fast", &[("enemy.ember", ENEMY)]);
+    let mut door = DOOR.replace("guard?.hit(5); // «é» 😀", "guard?.");
+    editor.open("door.ember", &door);
+    for letter in "hit".chars().cycle().take(33).chain(['.', 'q']) {
+        let place = door.find("\n}").unwrap() as u32;
+        let range = Positions::of(&door).range(Span { start: place, end: place });
+        let change = object([("range", range), ("text", letter.to_string().into())]);
+        editor.tell(
+            "textDocument/didChange",
+            object([("textDocument", editor.document("door.ember")), ("contentChanges", vec![change].into())]),
+        );
+        door.insert(place as usize, letter);
+        editor.last_id += 1;
+        let question = editor.at("door.ember", &door, "\n}");
+        editor.send(object([("id", editor.last_id.into()), ("method", "textDocument/completion".into()), ("params", question)]));
+    }
+    let mut answered = Vec::new();
+    while answered.len() < 35 {
+        let message = editor.hear();
+        if let Some(id) = message.get("id").number() {
+            assert!(!message.get("result").is_null() || message.get("error").get("code").to_string() == "-32801", "{message}");
+            answered.push((id, !message.get("result").is_null()));
+        }
+    }
+    assert!(answered.last().unwrap().1);
+    let tooltip = editor.ask("textDocument/hover", editor.at("door.ember", &door, "guard?"));
+    assert!(tooltip.to_string().contains("Enemy? guard"), "{tooltip}");
+}
+
+#[test]
+fn survives_odd_messages() {
+    let mut editor = Editor::start("odd", &[("enemy.ember", ENEMY)]);
+    editor.open("enemy.ember", ENEMY);
+    write!(editor.input, "Content-Length: many\r\n\r\n{{\"id\":70}}").unwrap();
+    write!(editor.input, "Content-Length: 7\r\n\r\n{{\"id\": ").unwrap();
+    editor.tell("$/cancelRequest", object([("id", 71.into())]));
+    let nobody = editor.whole_answer("ember/nothing", Json::Null);
+    assert_eq!(nobody.get("error").get("code").to_string(), "-32601");
+    assert!(!editor.ask("textDocument/hover", editor.at("enemy.ember", ENEMY, "health")).is_null());
+}
+
+/// Places that a rename isn't sure about are the user's to choose. An editor that can't ask is told where they are.
+#[test]
+fn renames_say_what_they_leave() {
+    let files = [("enemy.ember", ENEMY), ("old.gd", "extends Node\n\nvar enemy: Enemy\n\nfunc go(any):\n\tenemy.hit(3)\n\tany.hit(4)\n")];
+    let mut editor = Editor::start("leaves", &files);
+    let place = editor.at("enemy.ember", ENEMY, "hit").with("newName", "strike");
+    editor.ask("textDocument/rename", place.clone());
+    let said = loop {
+        let message = editor.hear();
+        if message.get("method").text() == Some("window/showMessage") {
+            break message.get("params").get("message").text().unwrap().to_string();
+        }
+    };
+    assert_eq!(said, "Not renamed, because it might be something else: old.gd:7");
+
+    let asks = object([("workspace", object([("workspaceEdit", object([("changeAnnotationSupport", object([]))]))]))]);
+    let mut editor = Editor::that_can("asks", asks, &files);
+    let answer = editor.ask("textDocument/rename", editor.at("enemy.ember", ENEMY, "hit").with("newName", "strike"));
+    let changes = answer.get("documentChanges").list();
+    let old: Vec<&Json> = changes.iter().filter(|c| c.get("textDocument").get("uri").text().unwrap().ends_with("old.gd")).collect();
+    assert_eq!((changes.len(), old.len()), (2, 1));
+    let unsure: Vec<bool> = old[0].get("edits").list().iter().map(|e| !e.get("annotationId").is_null()).collect();
+    assert_eq!(unsure, [false, true]);
+}
+
+#[test]
+fn forgets_what_is_not_part_of_the_game() {
+    let truck = "[GlobalClass]\npublic partial class Truck : Node {\n}\n";
+    let user = "class User : Node\n\nTruck? truck;\n";
+    let files = [("user.ember", user), ("Truck.cs", truck), ("notes/.gdignore", ""), ("notes/enemy.ember", ENEMY)];
+    let mut editor = Editor::start("parts", &files);
+    editor.open("user.ember", user);
+    assert!(editor.ask("workspace/symbol", object([("query", "Enemy".into())])).list().is_empty());
+    editor.open("notes/enemy.ember", ENEMY);
+    assert_eq!(editor.ask("workspace/symbol", object([("query", "Enemy".into())])).list().len(), 1);
+    let document = editor.document("notes/enemy.ember");
+    editor.tell("textDocument/didClose", object([("textDocument", document)]));
+    assert!(editor.ask("workspace/symbol", object([("query", "Enemy".into())])).list().is_empty());
+    assert!(editor.messages("user.ember").is_empty());
+    std::fs::write(editor.folder.join("Truck.cs"), truck.replace("[GlobalClass]", "")).unwrap();
+    editor.waits_for("user.ember", |m| m.iter().any(|m| m.contains("Truck")));
+}
+
+#[test]
+fn paths_of_every_system() {
+    for (path, uri) in [
+        ("/home/a b/é.ember", "file:///home/a%20b/%C3%A9.ember"),
+        ("C:/games/x", "file:///C:/games/x"),
+        ("//server/share/x", "file://server/share/x"),
+    ] {
+        assert_eq!(files::uri_of(Path::new(path)), uri);
+        assert_eq!(files::path_of(uri), Some(PathBuf::from(path)));
+    }
+    assert_eq!(files::path_of("file:///c%3A/games/x"), Some(PathBuf::from("c:/games/x")));
+    assert_eq!(files::inside("C:/games/foo/a.ember", "c:/Games/foo", true), Some("a.ember"));
+    assert_eq!(files::inside("C:/games/foobar/a.ember", "C:/games/foo", true), None);
+    assert_eq!(files::inside("/games/FOO/a.ember", "/games/foo", false), None);
 }
 
 #[test]

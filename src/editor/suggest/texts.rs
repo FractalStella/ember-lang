@@ -48,10 +48,14 @@ impl View<'_, '_> {
         items
     }
 
-    pub(super) fn nodes(&self, place: &Place, written: &str, unique: bool) -> Vec<Item> {
+    pub(super) fn nodes(&self, file: usize, place: &Place, written: &str, unique: bool) -> Vec<Item> {
         let world = self.world();
         let Some(class) = place.class else { return Vec::new() };
         let quoted = written.starts_with('\'');
+        // Editors often write the second quote by themselves.
+        let after =
+            self.source(file).text[place.word.end as usize..].trim_start_matches(|c| c != '\'' && c != '\n' && lexer::is_name_part(c));
+        let end = if after.starts_with('\'') { "" } else { "'" };
         let written = written.trim_start_matches('\'');
         let done = &written[..written.trim_end_matches(lexer::is_name_part).len()];
         let mut items: Vec<Item> = Vec::new();
@@ -65,7 +69,7 @@ impl View<'_, '_> {
                 let Some(rest) = shown.strip_prefix(done) else { continue };
                 let is_plain = shown.split('/').all(|p| p.starts_with(lexer::is_name_start) && p.chars().all(lexer::is_name_part));
                 let text = match () {
-                    _ if quoted => format!("{rest}'"),
+                    _ if quoted => format!("{rest}{end}"),
                     _ if is_plain => rest.to_string(),
                     // Half of a path can't get quotes any more.
                     _ if !done.is_empty() => continue,

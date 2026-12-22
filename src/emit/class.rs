@@ -693,7 +693,7 @@ impl<'p> Maker<'_, 'p> {
                 m.deeper(|m| m.push(format!("{0} = {0}", word(name))));
             }
             starts.into_iter().for_each(|s| m.start(s));
-            m.push("return true");
+            m.quietly(|m| m.push("return true"));
         });
     }
 

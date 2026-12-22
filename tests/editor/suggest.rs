@@ -191,10 +191,41 @@ fn overrides_in_full() {
     let hit = "void hit(int amount, bool is_hard = false)";
     assert_eq!(written(&items, hit), format!("{hit} {{\n    base.hit(amount, is_hard);\n}}"));
     assert_eq!(items.iter().find(|i| i.label == hit).unwrap().doc, "Takes life away.");
-    assert_eq!(written(&items, "int worth()"), "int worth() { }");
+    assert_eq!(written(&items, "int worth()"), "int worth() {\n    return 0;\n}");
     has_not(&labels(items), &["void own()", "void physics_process(float delta)"]);
     let items = ask_for("class Zombie : Enemy\n\nhi‸\n");
     assert!(written(&items, hit).starts_with("override void hit("));
+}
+
+/// What is written already isn't written twice.
+#[test]
+fn whole_functions_around_what_is_there() {
+    let of = |line: &str| suggest(&format!("class Player : Control\n\n{line}\n"));
+    assert_eq!(written(&of("void phy‸() { }"), "physics_process(float delta)"), "physics_process");
+    assert_eq!(written(&of("phy‸(float delta) { }"), "void physics_process(float delta)"), "void physics_process");
+    assert_eq!(written(&of("Vector2 min‸"), "_get_minimum_size()"), "_get_minimum_size() {\n    return Vector2();\n}");
+    has_not(&labels(of("int phy‸")), &["physics_process(float delta)", "void physics_process(float delta)"]);
+    let base = (
+        "enemy.ember",
+        "abstract class Enemy : Node\n\nint gold(int more) => more;\nvoid good() { }\nDictionary<string, int> goods() => {};\n",
+    );
+    let ask_for = |line: &str| {
+        let child = format!("class Zombie : Enemy\n\n{line}\n");
+        labels(ask(&[base, ("zombie.ember", &child)], |view, path, at| view.suggest(path, at).1))
+    };
+    assert_eq!(ask_for("override int go‸"), ["gold(int more)"]);
+    assert_eq!(ask_for("override Dictionary<string,int> go‸"), ["goods()"]);
+}
+
+#[test]
+fn paths_that_go_on() {
+    let written_in =
+        |code: &str, label: &str| written(&suggest(&format!("class Player : CharacterBody3D\n\nvoid ready() {{\n    {code}\n}}\n")), label);
+    assert_eq!(in_code("$HUD/‸"), ["HUD/Start", "HUD/Timer"]);
+    assert_eq!(written_in("$HUD/‸", "HUD/Timer"), "Timer");
+    assert_eq!(written_in("$'‸'", "My Door"), "My Door");
+    assert_eq!(written_in("$'‸", "My Door"), "My Door'");
+    has(&in_code("int half = health / ‸"), &["health"]);
 }
 
 #[test]
@@ -219,6 +250,10 @@ fn values_of_an_enum() {
     );
     assert_eq!(written(&items, "Mode.Run"), "Mode.Run => ");
     has_not(&labels(items), &["Mode.Walk"]);
+    let items = suggest(
+        "class Player : Node\n\nenum Mode { Walk, Run }\nMode mode = Mode.Walk;\n\nint speed() {\n    return switch (mode) {\n        ‸\n    };\n}\n",
+    );
+    assert_eq!(written(&items, "all of Mode"), "Mode.Walk => 0,\n        Mode.Run => 0,");
     let wanted = labels(suggest("class Player : Node\n\nenum Mode { Walk, Run }\nMode mode = Mode.Walk;\n\nvoid ready() => mode = Ru‸;\n"));
     assert_eq!(wanted[0], "Mode.Run");
 }

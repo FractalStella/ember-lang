@@ -1,6 +1,6 @@
 //! Each question of the protocol, answered by the `View`.
 
-use super::{Server, files::Files};
+use super::{BROKEN, Server, files::Files};
 use crate::editor::colours::{COLOURS, Colour};
 use crate::editor::find::{Rename, Target};
 use crate::editor::fixes::Fix;
@@ -11,7 +11,7 @@ use crate::editor::paused::{Frame, Group, Shown};
 use crate::editor::position::Positions;
 use crate::editor::suggest::{Item, Kind};
 use crate::editor::{Edit, Spot, View, help};
-use crate::source::Span;
+use crate::source::{Lines, Span};
 use std::collections::BTreeMap;
 
 /// What the protocol calls a question that can't be answered now, and one nobody knows.
@@ -66,10 +66,12 @@ impl Server<'_> {
         if known.iter().any(|k| k.text() == Some(own)) { own } else { plain }
     }
 
-    pub(super) fn ask(&self, view: &View, method: &str, params: &Json) -> Answer {
+    pub(super) fn ask(&self, view: Option<&View>, method: &str, params: &Json) -> Answer {
         match method {
             "shutdown" => return Ok(Json::Null),
             "completionItem/resolve" => return Ok(params.clone()),
+            // News: what matters of it was looked at before.
+            "" | "initialized" | "exit" => return Ok(Json::Null),
             "ember/help" => {
                 let page = params.get("word").text().and_then(help::page);
                 return Ok(page.into());
@@ -78,13 +80,18 @@ impl Server<'_> {
             _ => {}
         }
         let Some(files) = &self.files else { return Err((NOT_READY, "no game is open".into())) };
+        let Some(view) = view else { return Err((BROKEN, "ember made a mistake in this project".into())) };
         match method {
             "workspace/symbol" => return Ok(symbols(files, view, params.get("query").text().unwrap_or_default())),
             "ember/calls" => return Ok(calls(view, params)),
             "ember/variables" => return Ok(variables(view, params)),
             _ => {}
         }
-        let path = params.get("textDocument").get("uri").text().and_then(|uri| files.path(uri));
+        let document = params.get("textDocument");
+        if document.is_null() {
+            return Err((UNKNOWN, format!("{method} isn't something ember knows")));
+        }
+        let path = document.get("uri").text().and_then(|uri| files.path(uri));
         let Some((path, text)) = path.and_then(|p| view.text(&p).map(|text| (p, text))) else { return Ok(Json::Null) };
         let positions = Positions::of(text);
         let at = At { files, view, at: positions.at(params.get("position")), path };
@@ -215,21 +222,26 @@ impl At<'_, '_, '_> {
 
     fn rename(&self, rename: &Rename, server: &Server) -> Json {
         let can_choose = !server.client.get("workspace").get("workspaceEdit").get("changeAnnotationSupport").is_null();
-        // An editor that can't ask would change those too.
-        if rename.unsure.is_empty() || !can_choose {
+        if rename.unsure.is_empty() {
             return self.changes(&rename.sure);
         }
+        // An editor that can't ask would change those too, so the user has to do it.
+        if !can_choose {
+            server.note.replace(Some(self.left_alone(rename)));
+            return self.changes(&rename.sure);
+        }
+        let mut files: Vec<&String> = rename.sure.keys().chain(rename.unsure.keys()).collect();
+        files.sort();
+        files.dedup();
         let mut changes = Vec::new();
-        for (list, note) in [(&rename.sure, None), (&rename.unsure, Some("unsure"))] {
-            for (path, list) in list {
-                let positions = Positions::of(self.view.text(path).unwrap_or_default());
-                let one = |edit: &Edit| {
-                    let made = Json::object([("range", positions.range(edit.span)), ("newText", edit.text.as_str().into())]);
-                    note.map_or(made.clone(), |note| made.with("annotationId", note))
-                };
-                let document = Json::object([("uri", self.files.uri(path)), ("version", Json::Null)]);
-                changes.push(Json::object([("textDocument", document), ("edits", list.iter().map(one).collect::<Vec<Json>>().into())]));
-            }
+        for path in files {
+            let positions = Positions::of(self.view.text(path).unwrap_or_default());
+            let edits =
+                |of: &BTreeMap<String, Vec<Edit>>| of.get(path).map(|list| edits(list, &positions).list().to_vec()).unwrap_or_default();
+            let unsure = edits(&rename.unsure).into_iter().map(|edit| edit.with("annotationId", "unsure"));
+            let all: Vec<Json> = edits(&rename.sure).into_iter().chain(unsure).collect();
+            let document = Json::object([("uri", self.files.uri(path)), ("version", Json::Null)]);
+            changes.push(Json::object([("textDocument", document), ("edits", all.into())]));
         }
         let unsure = Json::object([
             ("label", "Might be something else".into()),
@@ -237,6 +249,20 @@ impl At<'_, '_, '_> {
             ("needsConfirmation", true.into()),
         ]);
         Json::object([("documentChanges", changes.into()), ("changeAnnotations", Json::object([("unsure", unsure)]))])
+    }
+
+    /// Names the places that a rename didn't change because they may be about something else.
+    fn left_alone(&self, rename: &Rename) -> String {
+        const MOST: usize = 5;
+        let mut places = Vec::new();
+        for (path, list) in &rename.unsure {
+            let lines = Lines::of(self.view.text(path).unwrap_or_default());
+            let place = |edit: &Edit| format!("{}:{}", path.trim_start_matches("res://"), lines.line(edit.span.start));
+            places.extend(list.iter().map(place));
+        }
+        let more = if places.len() > MOST { format!(" and {} more", places.len() - MOST) } else { String::new() };
+        places.truncate(MOST);
+        format!("Not renamed, because it might be something else: {}{more}", places.join(", "))
     }
 
     fn call_help(&self) -> Json {

@@ -130,6 +130,14 @@ impl View<'_, '_> {
                 tokens.pop();
                 Inside::Node { written: written(last.span.start + 1), place: Box::new(self.place(file, tokens, at)), unique: false }
             }
+            // `$HUD/`: the path goes on, though the `/` could still divide.
+            Kind::Sign("/") if at == last.span.end => {
+                let path = tokens.len().checked_sub(2).map(|i| tokens[i].clone());
+                let path = path.filter(|p| matches!(p.kind, Kind::NodePath(_)) && p.span.end == last.span.start);
+                let Some(path) = path else { return Inside::Code(Box::new(self.place(file, tokens, at))) };
+                tokens.truncate(tokens.len() - 2);
+                Inside::Node { written: written(path.span.start + 1), place: Box::new(self.place(file, tokens, at)), unique: false }
+            }
             Kind::Sign("%") if at == last.span.end && !ends_value(&tokens, tokens.len() - 1) => {
                 tokens.pop();
                 Inside::Node { written: String::new(), place: Box::new(self.place(file, tokens, at)), unique: true }

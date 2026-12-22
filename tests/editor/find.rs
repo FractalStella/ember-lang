@@ -242,7 +242,50 @@ fn rename_says_no() {
     assert_eq!(refuse("print(spe‸ed);", "if"), "if can't be a name, Ember uses it");
     assert_eq!(refuse("print(spe‸ed);", "1x"), "\"1x\" can't be a name");
     assert_eq!(refuse("do‸or.use(1);", "taken"), "that would break user.ember: taken already exists here");
-    assert_eq!(refuse("door.us‸e(1);", "times"), "that would break door.ember: times already exists in Door");
+    assert_eq!(refuse("door.us‸e(1);", "times"), "Door already has times");
     let ready = rename(&[("a.ember", "class A : Node\n\nvoid rea‸dy() { }\n")], "start").unwrap_err();
     assert_eq!(ready, "ready is called by this name, so it can't have another one");
+}
+
+/// Nothing is an error in these, but something would quietly mean something else.
+#[test]
+fn rename_keeps_every_meaning() {
+    let refuse = |files: &[(&str, &str)], new: &str| rename(files, new).unwrap_err();
+    let hides = "class A : Node\n\nint amo‸unt = 1;\n\nvoid hit(int health) {\n    print(amount, health);\n}\n";
+    assert_eq!(refuse(&[("a.ember", hides)], "health"), "that name is taken: amount in a.ember:6 would mean something else");
+    let shadowed = "class A : Node\n\nint health = 1;\n\nvoid hit(int amo‸unt) {\n    health -= amount;\n}\n";
+    assert_eq!(refuse(&[("a.ember", shadowed)], "health"), "that name is taken: health in a.ember:6 would mean something else");
+    let in_state = "class A : Node\n\nint amo‸unt = 1;\n\nvoid ready() => go Run;\n\nstate Run {\n    int seen = 0;\n    void process() => print(amount, seen);\n}\n";
+    assert_eq!(refuse(&[("a.ember", in_state)], "seen"), "that name is taken: amount in a.ember:9 would mean something else");
+    let prints = "class A : Node\n\nvoid sh‸ow(string text) { }\n\nvoid ready() {\n    show(\"a\");\n    print(\"b\");\n}\n";
+    assert!(refuse(&[("a.ember", prints)], "print").starts_with("that "));
+    let verify = "class A : Node\n\nvoid ver‸ify(bool ok) { }\n\nvoid ready() {\n    verify(true);\n}\n";
+    assert!(refuse(&[("a.ember", verify)], "check").contains("would mean something else"));
+    assert_eq!(refuse(&[("a.ember", verify)], "exit_tree"), "Godot calls exit_tree by itself");
+
+    let parent = "class A : Node\n\nint amo‸unt = 1;\n";
+    let child = |body: &str| format!("class_name B\nextends A\n\nfunc hit(health) -> void:\n\t{body}\n");
+    let clash = child("print(amount, health)");
+    assert_eq!(
+        refuse(&[("a.ember", parent), ("b.gd", &clash)], "health"),
+        "that name is taken: amount in b.gd:5 would mean something else"
+    );
+    assert!(rename(&[("a.ember", parent), ("b.gd", &child("print(amount)"))], "energy").is_ok());
+    assert_eq!(refuse(&[("a.ember", parent), ("b.gd", "class_name B\nextends A\n\nvar energy := 1\n")], "energy"), "B already has energy");
+}
+
+#[test]
+fn rename_finds_names_in_every_text() {
+    let user = "class A : Node\n\nint ener‸gy = 1;\n\nvoid run(Node n) {\n    print($\"{n.get(\"energy\")}\");\n    n.set_indexed(\"A:energy\", 1);\n    print(\"energy bar\");\n}\n";
+    assert_eq!(rename(&[("a.ember", user)], "power").unwrap().1, 2);
+}
+
+/// Texts in scenes can go over several lines, and those lines can look like anything.
+#[test]
+fn scenes_with_long_texts() {
+    let scene = "[gd_scene format=3]\n\n[ext_resource type=\"Script\" path=\"res://a.ember\" id=\"1\"]\n\n[node name=\"Root\" type=\"Label\"]\ntext = \"[center]\nenergy = 5\n[/center]\"\n\n[node name=\"A\" type=\"Node\" parent=\".\"]\nscript = ExtResource(\"1\")\nnote = \"\nenergy = 7\"\nenergy = 5\n";
+    let script = "class A : Node\n\n[Export] int ener‸gy = 1;\n[Export] string note = \"\";\n";
+    let (files, _) = rename(&[("a.ember", script), ("a.tscn", scene)], "power").unwrap();
+    let after = scene.replace("\"\nenergy = 7\"\nenergy = 5", "\"\nenergy = 7\"\npower = 5");
+    assert_eq!(files["res://a.tscn"], after);
 }
