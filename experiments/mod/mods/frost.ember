@@ -1,3 +1,4 @@
+// A game does not learn the class names of a mod, so the compiled version has none: the mod is loaded by its path.
 class Frost : Zombie
 
 override int bite() => base.bite() + 1000;

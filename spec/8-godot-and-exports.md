@@ -69,12 +69,12 @@ Tested in small [experiments](../experiments) with Godot 4.8 and with Forge's ow
 
 | Part | How | Result |
 |---|---|---|
-| Running | Ember compiles to what Godot's GDScript engine runs, straight from the `.ember` file. Scenes point to the `.ember` file | Works, with a patch of about 30 lines in Forge's engine and its export templates |
+| Running | Ember compiles to what Godot's GDScript engine runs, straight from the `.ember` file. Scenes point to the `.ember` file | Works, with a patch of about 40 lines in Forge's engine and its export templates |
 | Lines | Godot reports Ember's own file and line, also for breakpoints and stepping | Works, no patch needed |
-| Setup before `ready()` | `$` fields, `when`, `after` and `every` start in the step GDScript uses for `@onready` | `$` fields and `set` blocks work, also when a child class forgets `base.ready()` |
-| Waiting | A destroyed node, or a state that was left, ends its waiting functions and whoever waits for them | Works. A few bytes stay in memory until the node is gone |
+| Setup before `ready()` | `$` fields, `when`, `after` and `every` start in the step GDScript uses for `@onready` | `$` fields and `set` blocks work, also when a child class forgets `base.ready()`. The other three use the same step but weren't tried yet |
+| Waiting | A destroyed node, or a state that was left, ends its waiting functions and whoever waits for them | Works. When a function was waiting for another one, two small objects stay in memory each time, until the node is gone |
 | Shared variables in `() =>` | Kept in a small shared box | Works. Shared variables are about 3.5 times slower, others aren't affected. A lambda that calls itself must become a function, or it is never freed |
 | Hot reload | Saving while the game runs swaps the code and keeps the fields. Waiting functions are cancelled, `after` and `every` go on | Works. A field you just added starts at 0 or `null`, not at its written value, until the game restarts |
-| Mistakes in an exported game | Godot leaves its own checks out there: a call on `null` or `5 / 0` closes the game, and reading past the end of a list gives 0 | Ember must add these checks itself, only where it can't be sure, to keep the rule on [page 7](7-errors.md#while-playing). About 0.01 to 0.03 ms per 1000 checks |
+| Mistakes in an exported game | Godot leaves its own checks out there: a call on `null` or `5 / 0` closes the game, reading past the end of a list gives 0, and changing a field of `null` does nothing | Ember must add these checks itself, only where it can't be sure, to keep the rule on [page 7](7-errors.md#while-playing). A thousand checks take about 0.01 to 0.03 ms |
 
 Nobody should ever see generated GDScript: not in errors, the debugger or the project files.

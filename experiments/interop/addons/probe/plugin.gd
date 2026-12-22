@@ -6,8 +6,8 @@ func _enter_tree() -> void:
 	if "--probe" not in OS.get_cmdline_user_args():
 		return
 	await get_tree().create_timer(2.0).timeout
-	var unit: Node = load("res://boss.tscn").instantiate(PackedScene.GEN_EDIT_STATE_MAIN)
-	print("PROBE scripts in the editor are placeholders: ", not unit.get_script().is_tool())
+	var unit: Node = load("res://unit.tscn").instantiate(PackedScene.GEN_EDIT_STATE_MAIN)
+	print("PROBE script does not run here: ", unit.get("log") == null)
 	for property in unit.get_property_list():
 		if property.name in ["health", "tint", "log"]:
 			print("PROBE inspector: ", property.name, " = ", unit.get(property.name), ", default ", unit.property_get_revert(property.name), ", usage ", property.usage)

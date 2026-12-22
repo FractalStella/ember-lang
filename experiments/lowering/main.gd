@@ -78,6 +78,7 @@ func states() -> void:
 	expect("staying: everything runs", [guard.log, guard.steps >= 3], ["after time signal ", true])
 
 	guard.log = ""
+	guard.__go(IDLE)
 	guard.__go(CHASE)
 	expect("state variables reset on enter", guard.steps, 0)
 	await pause(0.05)
@@ -89,6 +90,7 @@ func states() -> void:
 
 	guard.__go(CHASE)
 	await pause(0.05)
+	guard.__go(IDLE)
 	guard.__go(CHASE)
 	await pause(0.07)
 	expect("left and entered again: the old visit's waits do not fire", guard.log, "")
@@ -124,7 +126,6 @@ func states() -> void:
 
 
 	# Someone outside the state waits for one of its functions, and the state is left: that function ends too.
-	before = Performance.get_monitor(Performance.OBJECT_COUNT)
 	guard.__go(CHASE)
 	var outside: Array[String] = []
 	var follow := func(name: String, work: Callable) -> void:
@@ -143,8 +144,14 @@ func states() -> void:
 	guard.wait_for(other)
 	other.free()
 	await pause(0.05)
-	expect("what it awaits was destroyed: the function ends", guard.log, "")
+	expect("what it awaits was destroyed: the function does not go on", guard.log, "")
 	follow = Callable()
+	before = Performance.get_monitor(Performance.OBJECT_COUNT)
+	other = Guard.new()
+	guard.wait_for(other)
+	other.free()
+	await pause(0.05)
+	expect("and is really gone from memory", Performance.get_monitor(Performance.OBJECT_COUNT) - before, 0.0)
 
 	var nesting := Guard.new()
 	add_child(nesting)
@@ -175,3 +182,5 @@ func states() -> void:
 	await get_tree().create_timer(0.2, true, false, true).timeout
 	expect("slow motion slows it down", guard.log, "")
 	Engine.time_scale = 1.0
+	await pause(0.15)
+	expect("and it still finishes", guard.log, "node-after node-time ")

@@ -34,10 +34,11 @@ def build(source, patched=False, out=None):
         ember = low.with_suffix(".ember")
         res = "res://" + ember.relative_to(out).as_posix()
         text = low.read_text()
-        target = compiled / (ember.relative_to(out).as_posix().replace("/", "__") + ".gdc")
+        target = compiled / (ember.relative_to(out).as_posix() + ".gdc")
+        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(gdc.compile_tokens(text))
         if not patched:
-            ember.with_name(ember.name + ".remap").write_text(f'[remap]\n\npath="res://.godot/ember/{target.name}"\n')
+            ember.with_name(ember.name + ".remap").write_text(f'[remap]\n\npath="res://.godot/ember/{target.relative_to(compiled).as_posix()}"\n')
         classes.append(class_entry(res, text))
         low.unlink()
     for script in out.rglob("*.gd"):

@@ -61,7 +61,7 @@ index 3bb7b87..e213e57 100644
  		if (ref.is_null()) {
  			push_error(vformat(R"(Could not find script for class "%s".)", p_class_name), p_source);
 diff --git a/modules/gdscript/gdscript_parser.cpp b/modules/gdscript/gdscript_parser.cpp
-index fab86a2..9ee35ca 100644
+index fab86a2..d7a6a1e 100644
 --- a/modules/gdscript/gdscript_parser.cpp
 +++ b/modules/gdscript/gdscript_parser.cpp
 @@ -34,6 +34,7 @@
@@ -72,7 +72,7 @@ index fab86a2..9ee35ca 100644
  #include "core/io/resource_loader.h"
  #include "core/math/math_defs.h"
  #include "core/object/class_db.h"
-@@ -446,6 +447,17 @@ void GDScriptParser::set_last_completion_call_arg(int p_argument) {
+@@ -446,6 +447,21 @@ void GDScriptParser::set_last_completion_call_arg(int p_argument) {
  }
  
  Error GDScriptParser::parse(const String &p_source_code, const String &p_script_path, bool p_for_completion, bool p_parse_body) {
@@ -85,17 +85,21 @@ index fab86a2..9ee35ca 100644
 +			push_error("This Ember script has not been compiled.");
 +			return ERR_PARSE_ERROR;
 +		}
-+		return parse_binary(FileAccess::get_file_as_bytes(compiled), p_script_path);
++		const Error err = parse_binary(FileAccess::get_file_as_bytes(compiled), p_script_path);
++		if (err != OK && errors.is_empty()) { // Callers read the first error: an unreadable file has none of its own.
++			push_error("This Ember script was compiled for another version of the engine.");
++		}
++		return err;
 +	}
  	clear();
  
  	String source = p_source_code;
-@@ -537,6 +549,10 @@ Error GDScriptParser::parse(const String &p_source_code, const String &p_script_
+@@ -537,6 +553,10 @@ Error GDScriptParser::parse(const String &p_source_code, const String &p_script_
  	}
  }
  
 +String GDScriptParser::ember_compiled_path(const String &p_script_path) {
-+	return ProjectSettings::get_singleton()->get_project_data_path().path_join("ember").path_join(p_script_path.trim_prefix("res://").replace("/", "__") + ".gdc");
++	return ProjectSettings::get_singleton()->get_project_data_path().path_join("ember").path_join(p_script_path.trim_prefix("res://") + ".gdc");
 +}
 +
  Error GDScriptParser::parse_binary(const Vector<uint8_t> &p_binary, const String &p_script_path) {
@@ -135,15 +139,20 @@ index 70d3506..674637d 100644
  	}
  	return "";
 diff --git a/modules/gdscript/register_types.cpp b/modules/gdscript/register_types.cpp
-index d1ed8f9..353d9a5 100644
+index d1ed8f9..6774de1 100644
 --- a/modules/gdscript/register_types.cpp
 +++ b/modules/gdscript/register_types.cpp
-@@ -98,6 +98,10 @@ protected:
+@@ -98,6 +98,15 @@ protected:
  	}
  
  	virtual void _export_file(const String &p_path, const String &p_type, const HashSet<String> &p_features) override {
 +		if (p_path.has_extension("ember")) {
-+			add_file(p_path + ".gdc", FileAccess::get_file_as_bytes(GDScriptParser::ember_compiled_path(p_path)), true);
++			const String compiled = GDScriptParser::ember_compiled_path(p_path);
++			if (FileAccess::exists(compiled)) {
++				add_file(p_path + ".gdc", FileAccess::get_file_as_bytes(compiled), true);
++			} else {
++				get_export_platform()->add_message(EditorExportPlatform::EXPORT_MESSAGE_ERROR, "Ember", vformat("\"%s\" has not been compiled.", p_path));
++			}
 +			return;
 +		}
  		if (p_path.get_extension() != "gd" || script_mode == EditorExportPreset::MODE_SCRIPT_TEXT) {

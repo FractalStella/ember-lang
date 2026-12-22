@@ -3,6 +3,7 @@
 #   GODOT=<stock Godot 4.8>  FORGE=<Forge's engine built with engine/ember.patch>  ./run.sh
 # Optional: GODOT_MONO=<Godot 4.8 .NET> (needs the .NET 10 SDK), KILN_SRC=<Kiln checkout>/src (needs Rust).
 set -uo pipefail
+mkdir -p out && exec > >(tee out/log.txt) 2>&1
 cd "$(dirname "$0")"
 : "${GODOT:?}" "${FORGE:?}"
 play() { timeout 60 "$1" --headless --path "$2" 2>&1 | grep -av '^$'; }
@@ -45,3 +46,20 @@ if [ -n "${KILN_SRC:-}" ]; then
     echo "== editor: Kiln's language server client"
     (cd editor/client && cargo run -q -- ../ember_server.py ../game 2>/dev/null)
 fi
+
+sleep 1
+missing=0
+expect() { grep -aqF -- "$1" out/log.txt || { echo "MISSING: $1"; missing=1; }; }
+expect "at: Turret.after_await (res://turret.ember:42)"
+expect "res://turret.ember:26 <anonymous lambda>"
+[ "$(grep -ac '^failed: 0' out/log.txt)" = 2 ] || { echo "MISSING: a clean lowering or interop run"; missing=1; }
+expect "PROBE inspector: health = 250"
+expect "NEW code, tick 8"
+expect "EMBER from a mod: 1020"
+expect "web: true"
+expect "release null_call: exit 139"
+expect "release checked_null_call: exit 0"
+[ -z "${GODOT_MONO:-}" ] || expect "C# hears the signal, trips: 2"
+[ -z "${KILN_SRC:-}" ] || expect "errors after fixing the typo: 0"
+[ $missing = 0 ] && echo "ALL AS EXPECTED"
+exit $missing

@@ -6,7 +6,7 @@ func _init() -> void:
 	var pack := PCKPacker.new()
 	pack.pck_start(args[1])
 	for path in ["mods/frost.ember"]:
-		var compiled: String = path.replace("/", "__") + ".gdc"
+		var compiled: String = path + ".gdc"
 		pack.add_file("res://.godot/ember/" + compiled, args[0].path_join(".godot/ember").path_join(compiled))
 		pack.add_file("res://" + path + ".remap", args[0].path_join(path + ".remap"))
 	pack.flush()
