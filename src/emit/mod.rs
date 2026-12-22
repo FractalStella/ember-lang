@@ -88,6 +88,10 @@ struct Maker<'c, 'p> {
     around: Vec<Around>,
     /// Inside a function of a state that waits: the state may be left meanwhile.
     watches_state: bool,
+    /// Inside a small function, `after` or `every`.
+    is_later: bool,
+    /// Inside a static function.
+    is_static: bool,
     /// `set health` or `get health` while making that code, or else empty.
     function: String,
     /// Values worked out before, for the rest of a `a?.b.c`.
@@ -135,6 +139,8 @@ fn file_text(checked: &Checked, plan: &Plan, file: usize, for_export: bool) -> S
         leave: Leave::Nothing,
         around: Vec::new(),
         watches_state: false,
+        is_later: false,
+        is_static: false,
         function: String::new(),
         known: HashMap::new(),
         safe: HashSet::new(),
@@ -258,8 +264,9 @@ fn plan(checked: &Checked) -> Plan {
             if needs_clock || world.script(id).is_some_and(|c| !c.states.is_empty()) {
                 plan.clocks.insert(id);
             }
-            for field in fields(written) {
-                let Some(stays) = &field.stays else { continue };
+            for member in &written.members {
+                // Those in a state look at their limits themselves.
+                let crate::ast::MemberKind::Field(crate::ast::Field { stays: Some(stays), .. }) = &member.kind else { continue };
                 for limit in [&stays.low, &stays.high] {
                     walk::value(limit, &mut |part| {
                         if let Part::Value(v) = part
@@ -276,18 +283,6 @@ fn plan(checked: &Checked) -> Plan {
         debug_assert!(source.path.ends_with(".ember"));
     }
     plan
-}
-
-/// Every field of a class, also those in its states.
-fn fields(class: &crate::ast::Class) -> impl Iterator<Item = &crate::ast::Field> {
-    let in_states = class.members.iter().flat_map(|m| match &m.kind {
-        crate::ast::MemberKind::State(s) => s.members.iter(),
-        _ => [].iter(),
-    });
-    class.members.iter().chain(in_states).filter_map(|m| match &m.kind {
-        crate::ast::MemberKind::Field(f) => Some(f),
-        _ => None,
-    })
 }
 
 /// Visits all the code in a class.

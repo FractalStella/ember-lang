@@ -75,6 +75,7 @@ pub fn parse(source: &str) -> Parsed {
         comments: lexed.comments,
         problems: lexed.problems,
         limits: Limits::default(),
+        depth: 0,
     };
     let mut file = parser.file();
     file.ids = parser.ids;
@@ -99,6 +100,8 @@ struct Parser<'a> {
     comments: Vec<Comment>,
     problems: Vec<Problem>,
     limits: Limits,
+    /// How many statements and values are around this one.
+    depth: usize,
 }
 
 impl Parser<'_> {
@@ -213,6 +216,24 @@ impl Parser<'_> {
             self.next();
         }
         Name { text: String::new(), span }
+    }
+
+    /// Reads something that can have the same kind of thing inside it.
+    fn nested<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
+        const DEEPEST: usize = 150;
+        self.depth += 1;
+        if self.depth == DEEPEST {
+            self.give_up();
+        }
+        let result = read(self);
+        self.depth -= 1;
+        result
+    }
+
+    /// Leaves the rest unread: the compiler goes through the tree level by level, and would run out of memory for that.
+    fn give_up(&mut self) {
+        self.error(self.here(), "this goes too deep: split it up");
+        self.at = self.tokens.len() - 1;
     }
 
     /// Runs `read`, and goes back to where it started when that gives nothing.

@@ -52,6 +52,8 @@ pub struct Notes {
     pub narrowed: HashMap<Id, Type>,
     /// Fields that are filled just before `ready()`.
     pub ready: HashSet<Id>,
+    /// Parameters whose default value is the same for every object.
+    pub constants: HashSet<Id>,
     /// What the signal of each `when` sends.
     pub signals: HashMap<Id, Vec<Type>>,
 }

@@ -6,10 +6,14 @@ use super::notes::{Local, Use};
 use super::world::{self, MemberKind as Kind};
 use super::{Checker, Function as Running, Limit};
 use crate::ast::*;
+use crate::godot::LeftOut;
 use crate::source::{Span, closest};
 use crate::types::{ClassId, Type};
 use crate::walk::{self, Part};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+
+/// Who can call it, whether it also runs here, and how it's sent.
+const RPC_OPTIONS: &[&str] = &["any_peer", "authority", "call_local", "call_remote", "reliable", "unreliable", "unreliable_ordered"];
 
 const TAGS: &[&str] = &["Export", "Group", "OnReady", "Tool", "Icon", "Rpc"];
 const EVERY_FRAME: &[&str] = &["_process", "_physics_process"];
@@ -79,6 +83,7 @@ impl Checker<'_, '_> {
                 MemberKind::Timed(statement) => self.run(Running { name: "this".into(), ..Running::default() }, |c| c.statement(statement)),
             }
         }
+        self.check_circles(written);
         self.promises(class, written);
     }
 
@@ -87,6 +92,16 @@ impl Checker<'_, '_> {
             if !TAGS.contains(&tag.name.text.as_str()) {
                 let hint = closest(&tag.name.text, TAGS.iter().copied()).map(|t| format!(", did you mean {t}?")).unwrap_or_default();
                 self.error(tag.name.span, format!("there is no tag \"{}\"{hint}", tag.name.text));
+            }
+            for argument in tag.arguments.iter().filter(|_| tag.name.text == "Rpc") {
+                let is_known = match &argument.value.kind {
+                    ValueKind::Text(option) => RPC_OPTIONS.contains(&option.as_str()),
+                    ValueKind::Int(_) => true,
+                    _ => false,
+                };
+                if !is_known {
+                    self.error(argument.value.span, format!("Rpc takes {} or a channel number", RPC_OPTIONS.join(", ")));
+                }
             }
         }
     }
@@ -137,6 +152,11 @@ impl Checker<'_, '_> {
         if in_interface {
             return self.error(name.span, "an interface only lists functions");
         }
+        for word in [(m.is_override, "override"), (m.is_abstract, "abstract")] {
+            if word.0 {
+                self.error(name.span, format!("only a function can be {}", word.1));
+            }
+        }
         if self.state.is_none() {
             self.hides_godot(name);
         }
@@ -176,7 +196,8 @@ impl Checker<'_, '_> {
                 }
             }
             None => {
-                let needs_value = !self.has_start(&ty) && !m.is_late && !is_computed && !is_export;
+                let is_filled = m.is_readonly && self.constructor_fills(&name.text);
+                let needs_value = !self.has_start(&ty) && !m.is_late && !is_computed && !is_export && !is_filled;
                 if needs_value {
                     let ty = self.world.type_name(&ty);
                     self.error(name.span, format!("{} has no value: give it one, or use late or {ty}?", name.text));
@@ -209,6 +230,14 @@ impl Checker<'_, '_> {
                 c.body(&set.body);
             });
         }
+    }
+
+    fn constructor_fills(&self, field: &str) -> bool {
+        let members = self.class.map(|c| self.world.written_members(c, None)).unwrap_or_default();
+        members.iter().any(|m| match &m.kind {
+            MemberKind::Constructor { function: Function { body: Some(body), .. }, .. } => changed_in(body).contains(field),
+            _ => false,
+        })
     }
 
     /// Whether a field of this type has something in it from the start: 0, "", an empty list...
@@ -295,12 +324,45 @@ impl Checker<'_, '_> {
                     ValueKind::New { .. } | ValueKind::Lambda { .. } | ValueKind::Node { .. } | ValueKind::This | ValueKind::Await(_) => {
                         false
                     }
+                    // Godot works these out by itself: `Vector2(1, 2)`, `sin(0.5)`. Not what a value can do, like `NAMES.size()`.
+                    ValueKind::Call { function, .. } => matches!(function.kind, ValueKind::Name(_)),
+                    ValueKind::Filled(_) | ValueKind::Switch { .. } | ValueKind::Fallback { .. } | ValueKind::As { .. } => false,
                     _ => true,
                 };
             }
             good
         });
         good
+    }
+
+    /// `int a = b;` and `int b = a;`: neither can come first.
+    fn check_circles(&mut self, written: &Class) {
+        let mut needs: HashMap<&str, Vec<String>> = HashMap::new();
+        for member in &written.members {
+            let MemberKind::Field(Field { name, value: Some(value), .. }) = &member.kind else { continue };
+            let mut used = Vec::new();
+            walk::value(value, &mut |part| {
+                if let Part::Value(v) = part
+                    && let Some(Use::Member { .. }) = self.notes[self.file].uses.get(&v.id)
+                {
+                    used.extend(flow::written(v));
+                }
+                !walk::runs_later(part)
+            });
+            needs.insert(&name.text, used);
+        }
+        for member in &written.members {
+            let MemberKind::Field(Field { name, .. }) = &member.kind else { continue };
+            let (mut seen, mut next) = (HashSet::new(), vec![name.text.as_str()]);
+            while let Some(field) = next.pop() {
+                let used = needs.get(field).map_or(&[][..], |n| n);
+                if used.contains(&name.text) {
+                    self.error(name.span, format!("{} needs itself for its own value", name.text));
+                    break;
+                }
+                next.extend(used.iter().map(|u| u.as_str()).filter(|u| seen.insert(*u)));
+            }
+        }
     }
 
     // Functions
@@ -346,7 +408,7 @@ impl Checker<'_, '_> {
         self.check_function_name(class, name, &info, m, state.is_some());
         let types: Vec<(Id, Name, Type)> =
             function.parameters.iter().zip(info.parameters.iter()).map(|(p, i)| (p.id, p.name.clone(), i.ty.clone())).collect();
-        self.default_values(&function.parameters, &types);
+        self.default_values(&function.parameters, &types, &info.parameters);
         for (parameter, (_, _, ty)) in function.parameters.iter().zip(&types) {
             self.check_visible(ty, parameter.ty.span);
         }
@@ -375,12 +437,17 @@ impl Checker<'_, '_> {
         self.function_body(running, &types, body, name.span);
     }
 
-    fn default_values(&mut self, parameters: &[Parameter], types: &[(Id, Name, Type)]) {
+    fn default_values(&mut self, parameters: &[Parameter], types: &[(Id, Name, Type)], known: &[crate::godot::Parameter]) {
         let mut optional = false;
-        for (parameter, (_, name, ty)) in parameters.iter().zip(types) {
+        for ((parameter, (_, name, ty)), known) in parameters.iter().zip(types).zip(known) {
             if let Some(default) = &parameter.default {
                 optional = true;
                 self.run(Running { limit: Limit::Field, ..Running::default() }, |c| c.give(default, ty, &name.text));
+                if self.is_constant(default) {
+                    self.note().constants.insert(parameter.id);
+                } else if let Some(LeftOut::Made(class, made)) = &known.default {
+                    self.changing_defaults.insert((*class, made.clone()));
+                }
             } else if optional {
                 self.error(name.span, format!("{} needs a default value too, because one before it has one", name.text));
             }
@@ -397,6 +464,9 @@ impl Checker<'_, '_> {
         }
         if name.text == "ready" && in_state {
             return self.error(name.span, "ready can't be in a state: use enter");
+        }
+        if m.is_static && info.callback.is_some() {
+            return self.error(name.span, format!("{} can't be static: Godot calls it for each object", name.text));
         }
         if let (Some(callback), Some(godot)) = (&info.callback, godot) {
             self.check_callback(godot, name, info, callback);
@@ -511,7 +581,7 @@ impl Checker<'_, '_> {
         let Some(info) = self.world.script(class).and_then(|c| c.constructor.clone()) else { return };
         let types: Vec<(Id, Name, Type)> =
             function.parameters.iter().zip(info.iter()).map(|(p, i)| (p.id, p.name.clone(), i.ty.clone())).collect();
-        self.default_values(&function.parameters, &types);
+        self.default_values(&function.parameters, &types, &info);
         let Some(body) = &function.body else { return };
         let parent = self.world.parent(class);
         let wanted = parent.and_then(|p| self.world.line(p).find_map(|c| self.world.script(c).and_then(|c| c.constructor.clone())));
@@ -660,7 +730,11 @@ impl Checker<'_, '_> {
                     }
                 }
             }
-            _ => return None,
+            ValueKind::Missing => return None,
+            _ => {
+                self.error(source.span, format!("which signal? write when {}.pressed", self.short_text(source)));
+                return None;
+            }
         };
         if name.text.is_empty() {
             return None;

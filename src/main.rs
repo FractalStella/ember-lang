@@ -5,7 +5,7 @@ use ember::check::{self, Checked};
 use ember::godot::Godot;
 use ember::project::Project;
 use ember::source::Level;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str = "\
@@ -23,7 +23,14 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match run(Path::new(folder), build) {
+    // Code inside code takes a lot of memory here, and Windows gives a program little of it.
+    const MEMORY: usize = 64 << 20;
+    let folder = PathBuf::from(folder);
+    let work = std::thread::Builder::new().stack_size(MEMORY).spawn(move || run(&folder, build));
+    match work
+        .map_err(|e| e.to_string())
+        .and_then(|w| w.join().unwrap_or_else(|_| Err("the compiler stopped: this is a bug in Ember".into())))
+    {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(message) => {

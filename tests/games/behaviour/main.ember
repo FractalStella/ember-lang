@@ -5,6 +5,7 @@ Classes classes = $Classes;
 Times times = $Times;
 States states = $States;
 Interop interop = $Interop;
+Corners corners = $Corners;
 
 void ready() {
     basics.run();
@@ -12,6 +13,7 @@ void ready() {
     interop.run();
     await times.run();
     await states.run();
+    await corners.run();
     $UsesEmber.call("run");
     print($"passed: {Tester.passed}, failed: {Tester.failed}");
     get_tree().quit(Tester.failed);

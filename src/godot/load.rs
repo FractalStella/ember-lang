@@ -183,8 +183,13 @@ impl Godot {
             if default == Some("null") {
                 kind = kind.nullable();
             }
-            let written = default.map(|d| d.replace('<', "(").replace('>', ")").replace('~', ",").replace('`', " ").into());
-            out.push(Parameter { name: name.into(), ty: kind, optional: default.is_some(), default: written });
+            let written = default.map(|d| d.replace('<', "(").replace('>', ")").replace('~', ",").replace('`', " "));
+            out.push(Parameter {
+                name: name.into(),
+                ty: kind,
+                optional: default.is_some(),
+                default: written.map(|d| LeftOut::Text(d.into())),
+            });
         }
         (out.into(), open)
     }

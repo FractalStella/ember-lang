@@ -12,6 +12,7 @@ class Wait:
 class Job:
 	var left: float
 	var every: float
+	var repeats := false
 	var work: Callable
 	var wait: Wait
 	var in_state: bool
@@ -85,6 +86,7 @@ class Clock:
 				_jobs.remove_at(i)
 		var job := _add(seconds, in_state)
 		job.every = seconds
+		job.repeats = true
 		job.line = line
 		job.work = work
 		job.needs = needs
@@ -200,7 +202,7 @@ class Clock:
 			job.left -= delta
 			if job.left > 0.0:
 				continue
-			if job.every > 0.0:
+			if job.repeats:
 				job.left = maxf(job.left + job.every, 0.0)
 			else:
 				keep._jobs.erase(job)
@@ -219,7 +221,7 @@ class Clock:
 		job.busy = true
 		var stop: Variant = await job.work.call()
 		job.busy = false
-		if job.every > 0.0 and stop == true:
+		if job.repeats and stop == true:
 			_jobs.erase(job)
 
 
@@ -318,6 +320,22 @@ static func _bodies(ignore: Variant) -> Array[RID]:
 		if body is CollisionObject2D or body is CollisionObject3D:
 			out.append(body.get_rid())
 	return out
+
+
+# `await 1s` in a static function, which belongs to no object.
+static func seconds(time: float) -> Signal:
+	return (Engine.get_main_loop() as SceneTree).create_timer(time, false).timeout
+
+
+# `==` with a value that could be anything: Godot stops the game for a text and a number.
+static func same(a: Variant, b: Variant) -> bool:
+	var kinds := [typeof(a), typeof(b)]
+	if kinds[0] == kinds[1] or TYPE_NIL in kinds:
+		return a == b
+	for alike: Array in [[TYPE_INT, TYPE_FLOAT], [TYPE_STRING, TYPE_STRING_NAME]]:
+		if kinds[0] in alike and kinds[1] in alike:
+			return a == b
+	return false
 
 
 # Says what went wrong in an exported game, where Godot doesn't look.

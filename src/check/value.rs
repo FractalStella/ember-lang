@@ -94,10 +94,7 @@ impl Checker<'_, '_> {
 
     /// `{score:000}`: only numbers can have a format.
     fn piece(&mut self, value: &Value, format: Option<&str>) {
-        let ty = self.value(value, None);
-        if ty == Type::Void {
-            self.error(value.span, format!("{} gives nothing back", self.short_text(value)));
-        }
+        let ty = self.something(value);
         let Some(format) = format else { return };
         let good = format.split('.').count() <= 2 && !format.is_empty() && format.chars().all(|c| c == '0' || c == '.');
         if !good {
@@ -130,6 +127,10 @@ impl Checker<'_, '_> {
     /// The type of a variable or field, with what checks told about it.
     fn with_fact(&mut self, value: &Value, declared: Type) -> Type {
         let Some(path) = self.path(value) else { return declared };
+        if self.asked == Some(value.id) && self.flow.facts.get(&path).is_some_and(|f| f.is_old) {
+            // `target?.hit()` looks for itself whether it's still there.
+            return declared;
+        }
         let Some(fact) = self.flow.facts.get_mut(&path) else { return declared };
         let was_old = std::mem::replace(&mut fact.is_old, false);
         let known = fact.ty.clone();

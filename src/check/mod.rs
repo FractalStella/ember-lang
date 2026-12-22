@@ -70,6 +70,10 @@ pub fn check<'p>(project: &'p Project, godot: &'p Godot) -> Checked<'p> {
         is_statement: None,
         awaited: None,
         inside_int: false,
+        called: None,
+        asked: None,
+        changing_defaults: HashSet::new(),
+        skipped_defaults: Vec::new(),
         loaded_scenes: Vec::new(),
     };
     for file in 0..project.sources.len() {
@@ -78,6 +82,7 @@ pub fn check<'p>(project: &'p Project, godot: &'p Godot) -> Checked<'p> {
     checker.check_the_checks();
     checker.check_unused();
     checker.check_scenes();
+    checker.check_skipped_defaults();
     let (mut problems, notes) = (checker.problems, checker.notes);
     for (source, list) in project.sources.iter().zip(&mut problems.files) {
         list.retain(|p| !is_silenced(source, p, project));
@@ -101,6 +106,9 @@ fn is_silenced(source: &crate::project::Source, problem: &Problem, project: &Pro
     let ignored = ignored.filter_map(|c| c.text.trim_start_matches('/').trim().strip_prefix("ignore:"));
     ignored.flat_map(|names| names.split(',')).any(|n| n.trim() == name) || project.settings.warnings.get(name).is_some_and(|w| w == "off")
 }
+
+/// A class, and its function that gives a default value.
+type MadeDefault = (ClassId, std::rc::Rc<str>);
 
 /// What `break` and `continue` would leave.
 #[derive(Clone, Copy, PartialEq)]
@@ -183,6 +191,14 @@ struct Checker<'w, 'p> {
     is_statement: Option<Id>,
     /// The call that an `await` waits for.
     awaited: Option<Id>,
+    /// Default values that depend on the object, by the name of the function that gives them.
+    changing_defaults: HashSet<MadeDefault>,
+    /// Those that a call leaves out, while giving a later one: with the name of the parameter.
+    skipped_defaults: Vec<(usize, Span, String, MadeDefault)>,
+    /// The function of the call that is being looked at.
+    called: Option<Id>,
+    /// The value before a `?.`
+    asked: Option<Id>,
     /// Directly inside `int(...)`: losing the half is on purpose.
     inside_int: bool,
     /// Each `load("res://....tscn")`: the scene, and the file and place of the code.

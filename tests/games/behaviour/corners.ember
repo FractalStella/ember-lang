@@ -1,0 +1,181 @@
+class Corners : Node
+
+// Combinations that are rare, and went wrong once.
+
+enum Key { A, B }
+
+const int MOST = 9;
+static int most_static = 10;
+static int near_static = 10 stays 0 to most_static;
+
+int limit = 10;
+int from_static = 10 stays 0 to most_static;
+int own_set = 0 {
+    set {
+        sets++;
+        own_set = value;
+        Action again = () => own_set = value + 1;
+        again();
+    }
+}
+int sets = 0;
+Pocket? nobody = null;
+Action[] actions = [];
+readonly Pocket filled;
+
+Corners() {
+    filled = new Pocket();
+}
+
+void same(string what, Variant got, Variant wanted) => Tester.same($"corners {what}", got, wanted);
+
+int choose(bool first) => first ? MOST : limit;
+
+void run() {
+    same("a choice after =>", [choose(true), choose(false)], [9, 10]);
+    int one = 1;
+    int two = 2;
+    Func<bool, int> pick = b => b ? one : two;
+    same("a choice in a small function", [pick(true), pick(false)], [1, 2]);
+    calls();
+    empty_places();
+    blocks();
+    same("an enum with a name of Godot's", Key.B, 1);
+    limits();
+    copies();
+    counting();
+    same("left out constants", left_out(1, last: 5), "1 1 9 (0.0, 1.0, 0.0) 5");
+    anything();
+    own_set = 5;
+    same("filling a field in its own set", [own_set, sets], [6, 1]);
+    same("readonly filled by the constructor", filled.value, 1);
+    await wait_static();
+    await fast();
+    in_states();
+}
+
+string left_out(int a, Key k = Key.B, int m = MOST, Vector3 up = Vector3.UP, int last = 0) => $"{a} {int(k)} {m} {up} {last}";
+
+void calls() {
+    int count = 0;
+    actions.append(() => count++);
+    actions[0]();
+    Dictionary<string, Action> table = { "add": () => count += 10 };
+    table["add"]();
+    same("calling what is in a list", count, 11);
+    Pocket holder = new Pocket { value = 3 };
+    same("calling what a call gives", holder.pick()(4), 12);
+}
+
+void empty_places() {
+    nobody?.value = 3;
+    nobody?.next?.value = 4;
+    Pocket? somebody = new Pocket();
+    somebody?.value = 3;
+    somebody?.next?.value = 4;
+    same("a?.b = c", [nobody == null, somebody?.value], [true, 3]);
+}
+
+void blocks() {
+    string text = "";
+    {
+        int x = 1;
+        text += str(x);
+    }
+    {
+        int x = 2;
+        text += str(x);
+    }
+    same("two blocks with the same name", text, "12");
+}
+
+void limits() {
+    most_static = 4;
+    same("static limits", [near_static, from_static], [4, 4]);
+    most_static = 10;
+}
+
+void copies() {
+    Node[] nodes = [new Node(), new Node()];
+    free_all(nodes);
+    Node? last = nodes.pop_back();
+    Node? first = nodes.front();
+    same("copies of destroyed nodes from calls", [last == null, first == null], [true, true]);
+}
+
+void free_all(Node[] nodes) {
+    for (Node node in nodes) node.free();
+}
+
+void counting() {
+    int? count = null;
+    count = 4;
+    count += 1;
+    count++;
+    int sure = count;
+    same("+= keeps it known", sure, 6);
+}
+
+void anything() {
+    Variant text = "1";
+    Variant number = 1;
+    string found = switch (text) { 1 => "number", "1" => "text", default => "nothing" };
+    same("switch on anything", found, "text");
+    same("comparing anything", [text == 1, number == 1, number == 1.0, text != 1, text == number], [false, true, true, true, false]);
+}
+
+void be_busy() {
+    go Busy;
+}
+
+void in_states() {
+    be_busy();
+    same("get in a state", busy_double(), 6);
+    same("set in a state doesn't run at the start", busy_tripled(), 1);
+    busy_fill(5);
+    same("set in a state", busy_tripled(), 15);
+    limit = 2;
+    same("limits in a state", busy_near(), 2);
+    limit = 10;
+}
+
+int busy_double() => 0;
+int busy_tripled() => 0;
+int busy_near() => 0;
+void busy_fill(int to) => print("not busy", to);
+
+state Busy {
+    int amount = 3;
+    int double { get => amount * 2; }
+    int tripled = 1 { set { tripled = value * 3; } }
+    int near = 10 stays 0 to limit;
+
+    int busy_double() => double;
+    int busy_tripled() => tripled;
+    int busy_near() => near;
+    void busy_fill(int to) => tripled = to;
+}
+
+static void wait_static() {
+    int before = Time.get_ticks_msec();
+    await 0.05s;
+    Tester.same("corners await in a static function", Time.get_ticks_msec() - before >= 40, true);
+}
+
+void fast() {
+    float zero = 0.0;
+    int ticks = 0;
+    every zero {
+        ticks++;
+        if (ticks == 3) break;
+    }
+    await 0.2s;
+    same("every 0 seconds", ticks, 3);
+}
+
+class Pocket {
+    int value = 1;
+    Pocket? next = null;
+
+    Func<int, int> pick() => n => n * value;
+}

@@ -66,7 +66,10 @@ impl Checker<'_, '_> {
         if matches!(target.kind, ValueKind::Base) {
             return self.base_member(value, name);
         }
+        self.asked = safe.then_some(target.id);
+        let called = self.called.take();
         let ty = self.value(target, None);
+        (self.asked, self.called) = (None, called);
         let skipped = chain(target) == Some(true);
         if name.text.is_empty() || ty.is_unknown() {
             return Type::Unknown;
@@ -110,6 +113,9 @@ impl Checker<'_, '_> {
             _ => {
                 if list_item(target).is_some() && linq::NAMES.contains(&name.text.as_str()) {
                     let special = linq::NAMES.iter().find(|n| **n == name.text).expect("checked above");
+                    if self.called != Some(value.id) {
+                        self.error(name.span, format!("{special} isn't called: add ( )"));
+                    }
                     self.note().uses.insert(value.id, Use::Special(special));
                     return Type::Unknown;
                 }
@@ -238,8 +244,15 @@ impl Checker<'_, '_> {
         };
         self.check_access(&member, name.span);
         self.used.insert((member.owner.unwrap_or(parent), name.text.clone()));
-        if !matches!(member.kind, MemberKind::Function(_)) {
-            self.error(value.span, format!("write {} without base", name.text));
+        match &member.kind {
+            MemberKind::Function(function) if function.is_abstract => {
+                self.error(
+                    name.span,
+                    format!("{} is abstract in {}, so there is nothing to call", name.text, self.world.class_name(parent)),
+                );
+            }
+            MemberKind::Function(_) => {}
+            _ => self.error(value.span, format!("write {} without base", name.text)),
         }
         self.use_member(value, member, None)
     }
@@ -350,8 +363,12 @@ impl Checker<'_, '_> {
     }
 
     fn unique_node(&self, scene: &str, name: &str) -> Option<String> {
-        let nodes = &self.world.project.scenes.get(scene)?.nodes;
-        nodes.iter().find(|n| n.is_unique && n.name == name).map(|n| n.path.clone())
+        // A scene built on another one only lists what it changes.
+        let scenes = &self.world.project.scenes;
+        let base = |scene: &&str| scenes.get(*scene)?.nodes.iter().find(|n| n.path.is_empty())?.scene.as_deref();
+        let line = std::iter::successors(Some(scene), base).take(scenes.len());
+        let mut nodes = line.filter_map(|scene| scenes.get(scene)).flat_map(|scene| &scene.nodes);
+        nodes.find(|n| n.is_unique && n.name == name).map(|n| n.path.clone())
     }
 
     // Used by the class checks

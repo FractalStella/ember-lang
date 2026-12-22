@@ -16,8 +16,17 @@ pub struct Parameter {
     pub name: Rc<str>,
     pub ty: Type,
     pub optional: bool,
-    /// What it is when it's left out, as GDScript. `None` when that isn't known.
-    pub default: Option<Rc<str>>,
+    /// `None` when that isn't known.
+    pub default: Option<LeftOut>,
+}
+
+/// What a parameter is when it's left out.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LeftOut {
+    /// The same everywhere, as GDScript.
+    Text(Rc<str>),
+    /// What this function gives, that the compiler adds to the class.
+    Made(ClassId, Rc<str>),
 }
 
 #[derive(Clone, Debug, Default)]

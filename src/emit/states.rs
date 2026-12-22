@@ -5,9 +5,12 @@
 //! version, or else `__own_...`, the one of the class.
 
 use super::Maker;
+use super::class::{Property, raw_flag};
 use super::names::word;
 use crate::ast::*;
+use crate::check::flow;
 use crate::check::world::{Function as Info, Language, MemberKind as Kind};
+use crate::godot::LeftOut;
 use crate::types::{ClassId, Type};
 use std::rc::Rc;
 
@@ -107,7 +110,7 @@ impl<'p> Maker<'_, 'p> {
                 m.push(format!("super.__{name}_start()"));
             }
             for member in &state.members {
-                let Some(field) = fields(member) else { continue };
+                let Some(field) = fields(member).filter(|f| f.get.is_none() || f.set.is_some()) else { continue };
                 let Some(ty) = m.notes.locals.get(&field.id).map(|l| l.ty.clone()) else { continue };
                 m.at(member.span);
                 let code = match &field.value {
@@ -119,7 +122,11 @@ impl<'p> Maker<'_, 'p> {
                         _ => m.start_value(&ty),
                     },
                 };
-                m.push(format!("__{name}_{} = {code}", field.name.text));
+                let field_name = format!("__{name}_{}", field.name.text);
+                if field.set.is_some() {
+                    m.push(format!("{} = true", raw_flag(&field_name)));
+                }
+                m.push(format!("{field_name} = {code}"));
             }
             for member in &state.members {
                 m.start(member);
@@ -149,16 +156,15 @@ impl<'p> Maker<'_, 'p> {
         let Some(ty) = self.notes.locals.get(&field.id).map(|l| l.ty.clone()) else { return };
         let written = self.type_ref(&ty);
         let name = format!("__{state}_{}", field.name.text);
-        let Some(stays) = &field.stays else { return self.push(format!("var {name}: {written}")) };
-        self.push(format!("var {name}: {written}:"));
-        self.deeper(|m| {
-            m.push("set(value):");
-            m.deeper(|m| {
-                let limits = m.in_order(&[&stays.low, &stays.high]);
-                let clamp = if ty == Type::Int { "clampi" } else { "clampf" };
-                m.push(format!("{name} = {clamp}(value, {}, {})", limits[0].text, limits[1].text));
-            });
-        });
+        let is_fixed = field.stays.iter().flat_map(|s| [&s.low, &s.high]).all(|limit| flow::constant(limit).is_some());
+        // The state gives it a first value each time it starts, and that doesn't run `set`.
+        let is_raw = field.set.is_some();
+        if is_raw {
+            self.push(format!("var {} := false", raw_flag(&name)));
+        }
+        let line = format!("var {name}: {written}");
+        let property = Property { name, waits_for_ready: false, is_limit: false, reads_limits: !is_fixed, is_raw };
+        self.property(&line, self.class, field, &ty, &property);
     }
 
     /// The function that picks the version of the current state, or the class's own.
@@ -234,7 +240,12 @@ impl<'p> Maker<'_, 'p> {
     /// The parameters of a function that only calls another, and how it passes them on.
     fn passed_on(&mut self, info: &Info, called: &str) -> (String, String) {
         let own = info.parameters.iter().enumerate().map(|(i, p)| {
-            let default = if p.optional { format!(" = {}", p.default.as_deref().unwrap_or("null")) } else { String::new() };
+            let default = match &p.default {
+                Some(LeftOut::Text(text)) => format!(" = {text}"),
+                Some(LeftOut::Made(_, name)) => format!(" = {name}()"),
+                None if p.optional => " = null".into(),
+                None => String::new(),
+            };
             format!("_{i}: {}{default}", self.type_ref(&p.ty))
         });
         let mut parameters: Vec<String> = own.collect();

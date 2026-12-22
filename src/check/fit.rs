@@ -108,6 +108,7 @@ impl Checker<'_, '_> {
         self.note().fits.insert(value.id, to.clone());
         let world = self.world;
         let message = match self.fit(from, to) {
+            Fit::Yes if is_bare_type(from) => format!("{} is a type, not a value", self.short_text(value)),
             Fit::Yes => return,
             Fit::Null if *from == Type::Null => {
                 format!("{} can't be null: only {} can", if what.is_empty() { "this" } else { what }, world.a(&to.clone().nullable()))
@@ -155,4 +156,9 @@ impl Checker<'_, '_> {
         let parent = self.world.line(a).find(|c| self.world.is_built_on(b, *c))?;
         Some(finish(Type::Class(parent)))
     }
+}
+
+/// Classes and enums can be passed on, as in GDScript. `int` and `Vector2` can't.
+pub(super) fn is_bare_type(ty: &Type) -> bool {
+    matches!(ty, Type::Name(inner) if !matches!(**inner, Type::Class(_) | Type::Enum(_)))
 }

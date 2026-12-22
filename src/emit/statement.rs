@@ -1,11 +1,12 @@
 //! Statements.
 
+use super::class::raw_flag;
 use super::value::{stable, unstable};
-use super::{Around, Code, Leave, Maker, gdc};
+use super::{Around, Leave, Maker, gdc};
 use crate::ast::*;
-use crate::check::flow;
 use crate::check::notes::Use;
 use crate::check::world::MemberKind;
+use crate::check::{flow, waits};
 use crate::types::Type;
 use crate::walk::{self, Part};
 use std::collections::HashSet;
@@ -13,7 +14,7 @@ use std::collections::HashSet;
 impl Maker<'_, '_> {
     pub(super) fn body(&mut self, body: &Body) {
         match body {
-            Body::Block(block) => block.statements.iter().for_each(|s| self.statement(s)),
+            Body::Block(block) => self.block(block),
             Body::Line(line) => match (&line.kind, &self.leave) {
                 (StatementKind::Value(value), Leave::Value(_)) => {
                     self.at(line.span);
@@ -35,10 +36,39 @@ impl Maker<'_, '_> {
         }
     }
 
+    fn block(&mut self, block: &Block) {
+        for statement in &block.statements {
+            if matches!(statement.kind, StatementKind::Block(_)) {
+                // GDScript has no blocks of their own, and two of them can use the same names.
+                self.at(statement.span);
+                self.push("if true:");
+                self.body_lines(|m| m.statement(statement));
+            } else {
+                self.statement(statement);
+            }
+        }
+    }
+
+    /// `target?.health = 5` does nothing without a target.
+    fn change_if_there(&mut self, statement: &Statement, link: &Value) {
+        let ty = self.ty(link.id).clone();
+        let code = self.value(link);
+        let code = self.stable(code, ty.clone());
+        let there = self.is_there(&code.text, &ty);
+        self.known.insert(link.id, code);
+        self.push(format!("if {there}:"));
+        self.body_lines(|m| m.statement(statement));
+    }
+
     pub(super) fn statement(&mut self, statement: &Statement) {
         self.at(statement.span);
+        if let StatementKind::Assign { target, .. } | StatementKind::Step { target, .. } = &statement.kind
+            && let Some(link) = self.safe_link(target)
+        {
+            return self.change_if_there(statement, link);
+        }
         match &statement.kind {
-            StatementKind::Block(block) => block.statements.iter().for_each(|s| self.statement(s)),
+            StatementKind::Block(block) => self.block(block),
             StatementKind::Variable(variable) => self.variable(variable),
             StatementKind::If { condition, then, otherwise } => {
                 let code = self.value(condition);
@@ -76,7 +106,7 @@ impl Maker<'_, '_> {
                 let needs = self.needs(body);
                 let in_state = self.in_state();
                 let work = self.function_text(&[], Leave::Nothing, |m| {
-                    m.watch(waits_in(body));
+                    m.watch(waits::statement(body));
                     m.statement(body);
                 });
                 self.push(format!("__clock.after({}, {in_state}, {needs}, {work})", time.text));
@@ -87,7 +117,7 @@ impl Maker<'_, '_> {
                 let in_state = self.in_state();
                 let line = self.line_name("every");
                 let work = self.function_text(&[], Leave::Every, |m| {
-                    m.watch(waits_in(body));
+                    m.watch(waits::statement(body));
                     m.statement(body);
                 });
                 self.push(format!("__clock.every({line}, {}, {in_state}, {needs}, {work})", time.text));
@@ -260,12 +290,15 @@ impl Maker<'_, '_> {
             code = self.limited(*id, &self.notes.locals[id].ty, code);
             self.safe.remove(place);
         }
+        if self.is_later && self.own_field(target).is_some() {
+            self.push(format!("{} = true", raw_flag(place.trim_start_matches("self."))));
+        }
         self.push(format!("{place} = {code}"));
     }
 
     fn assign(&mut self, target: &Value, operator: Option<Operator>, value: &Value) {
         let (_, lines) = self.dry(|m| m.fitted(value));
-        let ty = self.ty(target.id).clone();
+        let ty = self.ty(target.id).solid();
         let is_whole = ty == Type::Int && *self.ty(value.id) == Type::Int;
         let is_division = is_whole && matches!(operator, Some(Operator::Divide | Operator::Remainder));
         let place = self.place(target, !lines.is_empty() || is_division || (operator.is_some() && runs_something(target)));
@@ -399,16 +432,16 @@ impl Maker<'_, '_> {
     fn switch(&mut self, value: &Value, arms: &[Arm]) {
         let ty = self.ty(value.id).clone();
         let code = self.value(value);
-        let subject = self.stable(code, ty);
+        let subject = self.stable(code, ty.clone());
         if !arms.iter().any(|a| has_break(&a.body)) {
-            return self.switch_arms(&subject, arms);
+            return self.switch_arms((&subject.text, &ty), arms);
         }
         // `break` leaves only the switch, so it becomes a loop that runs once.
         let again = self.name("again");
         self.push(format!("var {again} := false"));
         self.push("while true:");
         self.in_loop(Around::Switch(again.clone()), |m| {
-            m.switch_arms(&subject, arms);
+            m.switch_arms((&subject.text, &ty), arms);
             m.push("break");
         });
         if matches!(self.around.last(), Some(Around::Loop | Around::Switch(_))) {
@@ -418,11 +451,11 @@ impl Maker<'_, '_> {
         }
     }
 
-    fn switch_arms(&mut self, subject: &Code, arms: &[Arm]) {
+    fn switch_arms(&mut self, subject: (&str, &Type), arms: &[Arm]) {
         let mut word = "if";
         for arm in arms.iter().filter(|a| !a.patterns.is_empty()) {
             self.at(arm.body.span);
-            let question = self.is_one_of(&subject.text, &arm.patterns);
+            let question = self.is_one_of(subject, &arm.patterns);
             self.push(format!("{word} {question}:"));
             self.body_lines(|m| m.statement(&arm.body));
             word = "elif";
@@ -545,15 +578,6 @@ impl Maker<'_, '_> {
             m.push("breakpoint");
         });
     }
-}
-
-fn waits_in(body: &Statement) -> bool {
-    let mut found = false;
-    walk::statement(body, &mut |part| {
-        found |= matches!(part, Part::Value(v) if matches!(v.kind, ValueKind::Await(_) | ValueKind::AwaitTween(_)));
-        !walk::runs_later(part)
-    });
-    found
 }
 
 /// Whether a `break` in an arm belongs to the switch itself.

@@ -179,6 +179,7 @@ impl Parser<'_> {
         let mut m = Modifiers::default();
         loop {
             match self.word_at(0).unwrap_or_default() {
+                "private" | "protected" if m.access != Access::Public => self.error(self.here(), "private or protected, not both"),
                 "private" => m.access = Access::Private,
                 "protected" => m.access = Access::Protected,
                 "static" => m.is_static = true,

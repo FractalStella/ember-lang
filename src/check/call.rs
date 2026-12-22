@@ -1,12 +1,12 @@
 //! Calls: functions, signals, conversions like `int(x)`, and the functions Ember adds.
 
-use super::fit::Fit;
+use super::fit::{Fit, is_bare_type};
 use super::notes::Use;
 use super::world::{self, MemberKind};
 use super::{Checker, flow, linq};
 use crate::ast::*;
-use crate::godot::Parameter;
-use crate::source::Span;
+use crate::godot::{LeftOut, Parameter};
+use crate::source::{Problem, Span};
 use crate::types::{Signature, Type};
 use std::rc::Rc;
 
@@ -27,6 +27,7 @@ impl Checker<'_, '_> {
                 return self.added(value, special, arguments, expected);
             }
         }
+        self.called = Some(function.id);
         let ty = self.value(function, None);
         let used = self.note().uses.get(&function.id).cloned();
         if let (Some(Use::Special(name)), ValueKind::Member { target, .. }) = (&used, &function.kind)
@@ -37,6 +38,11 @@ impl Checker<'_, '_> {
                 self.warn(value.span, "ignored_value", format!("{name} gives a new list and leaves the old one alone"));
             }
             return result;
+        }
+        if let (Some(Use::ValueMember), ValueKind::Member { target, name, .. }) = (&used, &function.kind)
+            && self.changes_holder(target, &name.text)
+        {
+            self.not_in_const(target, value.span);
         }
         let safe = super::member::chain(function) == Some(true);
         let result = match &ty {
@@ -67,12 +73,31 @@ impl Checker<'_, '_> {
         if safe && result != Type::Void { result.nullable() } else { result }
     }
 
+    /// Whether a function of a list or dictionary changes it, like `append`.
+    fn changes_holder(&mut self, holder: &Value, function: &str) -> bool {
+        let kind = match self.note().ty(holder.id).solid() {
+            Type::List(_) => "Array",
+            Type::Dictionary(_) => "Dictionary",
+            _ => return false,
+        };
+        let known = self.world.godot.values.get(kind).and_then(|v| v.members.get(function));
+        matches!(known, Some(crate::godot::Member::Function(f)) if !f.is_const)
+    }
+
+    /// A value for a place that takes anything.
+    pub(super) fn something(&mut self, value: &Value) -> Type {
+        let ty = self.value(value, None);
+        match &ty {
+            Type::Void => self.error(value.span, format!("{} gives nothing back", self.short_text(value))),
+            _ if is_bare_type(&ty) => self.error(value.span, format!("{} is a type, not a value", self.short_text(value))),
+            _ => {}
+        }
+        ty
+    }
+
     fn any_arguments(&mut self, arguments: &[Argument]) {
         for argument in arguments {
-            let ty = self.value(&argument.value, None);
-            if ty == Type::Void {
-                self.error(argument.value.span, format!("{} gives nothing back", self.short_text(&argument.value)));
-            }
+            self.something(&argument.value);
         }
     }
 
@@ -289,10 +314,7 @@ impl Checker<'_, '_> {
                 }
             };
             let Some(place) = place else {
-                let ty = self.value(&argument.value, None);
-                if ty == Type::Void {
-                    self.error(argument.value.span, format!("{} gives nothing back", self.short_text(&argument.value)));
-                }
+                self.something(&argument.value);
                 continue;
             };
             if filled[place].replace(i).is_some() {
@@ -309,10 +331,25 @@ impl Checker<'_, '_> {
         }
         // Godot has no names for values, so everything before the last one has to be filled in.
         let last = filled.iter().rposition(|f| f.is_some()).unwrap_or(0);
-        for (parameter, _) in parameters.iter().zip(&filled).take(last).filter(|(p, f)| f.is_none() && p.optional && p.default.is_none()) {
-            self.error(value.span, format!("give {} a value too", parameter.name));
+        for (parameter, _) in parameters.iter().zip(&filled).take(last).filter(|(p, f)| f.is_none() && p.optional) {
+            match &parameter.default {
+                Some(LeftOut::Text(_)) => {}
+                Some(LeftOut::Made(class, made)) => {
+                    self.skipped_defaults.push((self.file, value.span, parameter.name.to_string(), (*class, made.clone())));
+                }
+                None => self.error(value.span, format!("give {} a value too", parameter.name)),
+            }
         }
         self.note().arguments.insert(value.id, filled);
+    }
+
+    /// Once every default value was looked at.
+    pub(super) fn check_skipped_defaults(&mut self) {
+        for (file, span, name, made) in std::mem::take(&mut self.skipped_defaults) {
+            if self.changing_defaults.contains(&made) {
+                self.problems.add(file, Problem::error(span, format!("give {name} a value too")));
+            }
+        }
     }
 
     // Signals and functions as values
@@ -540,6 +577,9 @@ impl Checker<'_, '_> {
 
     fn added(&mut self, value: &Value, name: &str, arguments: &[Argument], expected: Option<&Type>) -> Type {
         let first = arguments.first().map(|a| &a.value);
+        if self.function.is_static && matches!(name, "find" | "find_all" | "cast_ray") {
+            self.error(value.span, format!("a static function can't use {name}"));
+        }
         match name {
             "find" | "find_all" => {
                 self.need_node(value.span, name);
@@ -600,7 +640,8 @@ impl Checker<'_, '_> {
         let is_2d = arguments.first().is_some_and(|a| self.value(&a.value, None) == Type::Value("Vector2"));
         let vector = Type::Value(if is_2d { "Vector2" } else { "Vector3" });
         self.need_node(value.span, "cast_ray");
-        let parameter = |name: &str, ty: Type, optional| Parameter { name: name.into(), ty, optional, default: Some("".into()) };
+        let parameter =
+            |name: &str, ty: Type, optional| Parameter { name: name.into(), ty, optional, default: Some(LeftOut::Text("".into())) };
         let parameters = [
             parameter("from", vector.clone(), false),
             parameter("to", vector, false),

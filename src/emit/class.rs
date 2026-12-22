@@ -7,8 +7,43 @@ use crate::ast::*;
 use crate::check::notes::Use;
 use crate::check::world::MemberKind as Kind;
 use crate::check::{flow, waits};
+use crate::godot::LeftOut;
 use crate::types::{ClassId, Type};
 use crate::walk::{self, Part};
+
+/// What the code of a field has to look after.
+pub(super) struct Property {
+    /// What the field is called in the code.
+    pub name: String,
+    /// Its `set` uses nodes, so it runs again once they are there.
+    pub waits_for_ready: bool,
+    /// Another field stays between limits that this one is part of.
+    pub is_limit: bool,
+    /// Looks at its own limits each time it's read, because nothing says when they change.
+    pub reads_limits: bool,
+    /// Can be filled without running the user's `set`.
+    pub is_raw: bool,
+}
+
+/// The variable that says: the next value goes in as it is.
+pub(super) fn raw_flag(name: &str) -> String {
+    format!("__raw_{name}")
+}
+
+/// Whether a small function inside a `set` fills the field itself. GDScript would run `set` again for that.
+fn writes_later(body: &Body, field: &str) -> bool {
+    let mut found = false;
+    walk::body(body, &mut |part| {
+        let is_later = walk::runs_later(part);
+        let changed = |visit: &mut dyn FnMut(Part) -> bool| match part {
+            Part::Statement(s) => walk::statement(s, visit),
+            Part::Value(v) => walk::value(v, visit),
+        };
+        found |= is_later && flow::changed_in(|visit| changed(visit)).contains(field);
+        !found
+    });
+    found
+}
 
 impl<'p> Maker<'_, 'p> {
     /// The whole file: its main class directly, the small ones inside it.
@@ -217,29 +252,71 @@ impl<'p> Maker<'_, 'p> {
         };
         let value = self.field_value(field, &ty, modifiers.is_static || modifiers.is_const);
         let value = value.map(|v| format!(" = {v}")).unwrap_or_default();
-        let has_limit = field.stays.is_some();
-        let is_limit = self.plan.limits.contains(&(id, field.name.text.clone()));
-        let waits_for_ready = field.set.as_ref().is_some_and(|s| self.set_needs_ready(id, &s.body)) && !modifiers.is_static;
-        if waits_for_ready {
+        let property = Property {
+            name: name.clone(),
+            waits_for_ready: field.set.as_ref().is_some_and(|s| self.set_needs_ready(id, &s.body)) && !modifiers.is_static,
+            is_limit: self.plan.limits.contains(&(id, field.name.text.clone())),
+            reads_limits: self.has_distant_limit(id, field, modifiers.is_static),
+            is_raw: field.set.as_ref().is_some_and(|s| writes_later(&s.body, &field.name.text)),
+        };
+        if property.waits_for_ready {
             self.push(format!("var __late_{} := false", field.name.text));
+        }
+        if property.is_raw {
+            self.push(format!("{}var {} := false", if modifiers.is_static { "static " } else { "" }, raw_flag(&name)));
         }
         // They belong to the line right below them.
         for tag in &member.tags {
             self.tag(tag, field, &ty);
         }
-        if field.get.is_none() && field.set.is_none() && !has_limit && !is_limit {
-            return self.push(format!("{start} {name}: {written}{value}"));
+        self.is_static = modifiers.is_static;
+        self.property(&format!("{start} {name}: {written}{value}"), id, field, &ty, &property);
+        self.is_static = false;
+    }
+
+    /// A variable with the `set` and `get` that it needs.
+    pub(super) fn property(&mut self, line: &str, id: ClassId, field: &Field, ty: &Type, property: &Property) {
+        let has_setter = field.set.is_some() || field.stays.is_some() || property.is_limit;
+        let has_getter = field.get.is_some() || property.reads_limits;
+        if !has_setter && !has_getter {
+            return self.push(line);
         }
-        self.push(format!("{start} {name}: {written}{value}:"));
+        self.push(format!("{line}:"));
         self.deeper(|m| {
-            if field.set.is_some() || has_limit || is_limit {
-                m.setter(id, field, &ty, waits_for_ready, is_limit);
+            if has_setter {
+                m.setter(id, field, ty, property);
             }
-            if let Some(get) = &field.get {
+            if has_getter {
                 m.push("get:");
-                m.accessor(format!("get {}", field.name.text), Leave::Value(ty.clone()), |m| m.body(get));
+                m.accessor(format!("get {}", field.name.text), Leave::Value(ty.clone()), |m| {
+                    let name = &property.name;
+                    if property.reads_limits {
+                        let code = m.clamped(field, ty, name);
+                        m.push(format!("{name} = {code}"));
+                    }
+                    match &field.get {
+                        Some(get) => m.body(get),
+                        None => m.push(format!("return {name}")),
+                    }
+                });
             }
         });
+    }
+
+    /// Whether a limit is a static field that can't tell this one when it changes.
+    fn has_distant_limit(&self, id: ClassId, field: &Field, is_static: bool) -> bool {
+        let mut found = false;
+        for limit in field.stays.iter().flat_map(|s| [&s.low, &s.high]) {
+            walk::value(limit, &mut |part| {
+                if let Part::Value(v) = part
+                    && let Some(Use::Member { member, .. }) = self.notes.uses.get(&v.id)
+                {
+                    found |= member.is_static && matches!(member.kind, Kind::Field(_)) && !(is_static && member.owner == Some(id));
+                }
+                true
+            });
+        }
+        found
     }
 
     fn accessor(&mut self, function: String, leave: Leave, make: impl FnOnce(&mut Self)) {
@@ -295,8 +372,8 @@ impl<'p> Maker<'_, 'p> {
         format!("{}({code}, {}, {})", if *ty == Type::Int { "clampi" } else { "clampf" }, limits[0].text, limits[1].text)
     }
 
-    fn setter(&mut self, id: ClassId, field: &Field, ty: &Type, waits_for_ready: bool, is_limit: bool) {
-        let name = word(&field.name.text);
+    fn setter(&mut self, id: ClassId, field: &Field, ty: &Type, property: &Property) {
+        let name = &property.name;
         // `value` belongs to the user's code in the block, and may be shared like any other variable.
         let (parameter, boxed) = match &field.set {
             Some(set) => self.parameter(set.id),
@@ -309,7 +386,15 @@ impl<'p> Maker<'_, 'p> {
                 let code = m.clamped(field, ty, &parameter);
                 m.push(format!("{parameter} = {code}"));
             }
-            if waits_for_ready {
+            if property.is_raw {
+                m.push(format!("if {}:", raw_flag(name)));
+                m.deeper(|m| {
+                    m.push(format!("{} = false", raw_flag(name)));
+                    m.push(format!("{name} = {parameter}"));
+                    m.push("return");
+                });
+            }
+            if property.waits_for_ready {
                 // The inspector fills this before the nodes are there: it's done again just before ready().
                 m.push(format!("if not __ready_{}:", m.world.class_name(id)));
                 m.deeper(|m| {
@@ -323,7 +408,7 @@ impl<'p> Maker<'_, 'p> {
                 Some(set) => m.body(&set.body),
                 None => m.push(format!("{name} = {parameter}")),
             }
-            if is_limit {
+            if property.is_limit {
                 m.push(format!("__after_{}()", field.name.text));
             }
         });
@@ -375,8 +460,12 @@ impl<'p> Maker<'_, 'p> {
         let mut limits: Vec<(ClassId, String)> = self.plan.limits.iter().filter(|(c, _)| self.world.is_built_on(id, *c)).cloned().collect();
         limits.sort();
         for (owner, name) in limits {
+            let is_static = self.world.script(owner).and_then(|c| c.members.get(&name)).is_some_and(|m| m.is_static);
+            if is_static && owner != id {
+                continue;
+            }
             let mut lines = Vec::new();
-            for member in &written.members {
+            for member in written.members.iter().filter(|m| m.modifiers.is_static == is_static) {
                 let MemberKind::Field(Field { name: field, stays: Some(stays), .. }) = &member.kind else { continue };
                 let mut uses = false;
                 for limit in [&stays.low, &stays.high] {
@@ -394,7 +483,7 @@ impl<'p> Maker<'_, 'p> {
                 continue;
             }
             self.at(written.name.span);
-            self.push(format!("func __after_{name}() -> void:"));
+            self.push(format!("{}func __after_{name}() -> void:", if is_static { "static " } else { "" }));
             self.body_lines(|m| {
                 if owner != id {
                     m.push(format!("super.__after_{name}()"));
@@ -461,6 +550,7 @@ impl<'p> Maker<'_, 'p> {
     /// Writes a function: its first line and its body.
     pub(super) fn function(&mut self, name: &str, function: &Function, info: &crate::check::world::Function, is_static: bool) {
         self.at(function.name.span);
+        self.is_static = is_static;
         let (parameters, boxes) = self.parameters(function, info);
         let gives = self.type_ref(&info.gives);
         let start = if is_static { "static " } else { "" };
@@ -470,6 +560,23 @@ impl<'p> Maker<'_, 'p> {
         };
         self.push(format!("{start}func {name}({parameters}) -> {gives}:"));
         self.function_body(&info.gives, boxes, waits::body(body), |m| m.body(body));
+        self.is_static = false;
+        self.default_functions(function, info, is_static);
+    }
+
+    /// A function for each default value that other scripts can't write themselves, like a constant of this class.
+    fn default_functions(&mut self, function: &Function, info: &crate::check::world::Function, is_static: bool) {
+        for (parameter, known) in function.parameters.iter().zip(info.parameters.iter()) {
+            let (Some(default), Some(LeftOut::Made(_, name))) = (&parameter.default, &known.default) else { continue };
+            self.at(parameter.name.span);
+            let is_static = is_static || self.notes.constants.contains(&parameter.id);
+            let gives = self.type_ref(&known.ty);
+            self.push(format!("{}func {name}() -> {gives}:", if is_static { "static " } else { "" }));
+            self.function_body(&known.ty, Vec::new(), false, |m| {
+                let code = m.fitted(default);
+                m.push(format!("return {}", code.text));
+            });
+        }
     }
 
     pub(super) fn function_body(&mut self, gives: &Type, boxes: Vec<String>, waits: bool, make: impl FnOnce(&mut Self)) {
@@ -489,10 +596,14 @@ impl<'p> Maker<'_, 'p> {
     fn parameters(&mut self, function: &Function, info: &crate::check::world::Function) -> (String, Vec<String>) {
         let mut written = Vec::new();
         let mut boxes = Vec::new();
-        for parameter in &function.parameters {
+        for (i, parameter) in function.parameters.iter().enumerate() {
             let (mut text, boxed) = self.parameter(parameter.id);
             if let Some(default) = &parameter.default {
-                text += &format!(" = {}", self.fitted(default).text);
+                let made = info.parameters.get(i).and_then(|p| p.default.clone());
+                text += &match made {
+                    Some(LeftOut::Made(_, name)) => format!(" = {name}()"),
+                    _ => format!(" = {}", self.fitted(default).text),
+                };
             }
             written.push(text);
             boxes.extend(boxed);
@@ -531,12 +642,13 @@ impl<'p> Maker<'_, 'p> {
                     }
                 }
                 let last = places.iter().rposition(|p| p.is_some()).map_or(0, |l| l + 1);
-                let default = |i: usize| above[i].default.as_deref().unwrap_or("null").to_string();
-                let codes: Vec<String> = places.into_iter().take(last).enumerate().map(|(i, p)| p.unwrap_or_else(|| default(i))).collect();
+                let codes = places.into_iter().take(last).zip(above.iter());
+                let codes: Vec<String> = codes.map(|(code, p)| code.unwrap_or_else(|| m.default_code(p))).collect();
                 m.push(format!("super({})", codes.join(", ")));
             }
             m.body(body);
         });
+        self.default_functions(function, &info, false);
     }
 
     // What happens just before `ready()`

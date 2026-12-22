@@ -53,6 +53,10 @@ impl Parser<'_> {
     }
 
     pub(super) fn statement(&mut self) -> Statement {
+        self.nested(Self::any_statement)
+    }
+
+    fn any_statement(&mut self) -> Statement {
         let start = self.here();
         if self.is_sign("{") {
             let block = self.block();
@@ -285,6 +289,7 @@ impl Parser<'_> {
                 let ty = p.try_full_type()?;
                 // On a new line it is the next statement, unless it can only be a variable.
                 let follows = p.name_at(0) && (!p.token(0).first || matches!(p.token(1).kind, Kind::Sign("=" | ";")));
+                let follows = follows && !(matches!(ty.kind, TypeKind::Nullable(_)) && p.is_choice());
                 follows.then(|| (Some(ty), p.name("this variable")))
             });
             match found {
@@ -299,6 +304,18 @@ impl Parser<'_> {
         let otherwise = self.eat_word("else").then(|| Box::new(self.leave()));
         let variable = Variable { id, is_const, ty, name, value, stays, otherwise };
         Some(self.done(start, StatementKind::Variable(Box::new(variable))))
+    }
+
+    /// `is_dead ? one : two` starts like a variable `one` of the type `is_dead?`. Asked at the `one`.
+    fn is_choice(&self) -> bool {
+        let next = self.token(1);
+        match &next.kind {
+            Kind::Sign(":") => true,
+            _ if next.first => false,
+            Kind::Sign(sign) => !matches!(*sign, "=" | ";" | "}" | ")"),
+            Kind::Word(word) => !matches!(word.as_str(), "stays" | "else"),
+            _ => false,
+        }
     }
 
     pub(super) fn stays(&mut self) -> Option<Box<Stays>> {

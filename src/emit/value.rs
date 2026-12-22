@@ -95,7 +95,12 @@ impl Maker<'_, '_> {
     fn converted(&mut self, code: Code, value: &Value, from: &Type, to: &Type) -> Code {
         if let (Some(class), true) = (from.class(), to.is_nullable() && to.class().is_some()) {
             // A copy of a destroyed object is null.
-            let is_kept = matches!(value.inner().kind, ValueKind::Name(_) | ValueKind::Member { .. } | ValueKind::Index { .. });
+            let is_kept = match &value.inner().kind {
+                ValueKind::Name(_) | ValueKind::Member { .. } | ValueKind::Index { .. } => true,
+                // `list.pop_front()`
+                ValueKind::Call { function, .. } => matches!(self.notes.uses.get(&function.id), Some(Use::ValueMember)),
+                _ => false,
+            };
             if is_kept && self.world.can_be_destroyed(class) {
                 let code = self.stable(code, from.clone());
                 return unstable(format!("({0} if is_instance_valid({0}) else null)", code.text));
@@ -242,7 +247,7 @@ impl Maker<'_, '_> {
     // `a?.b`
 
     /// The first `?.` in a chain that isn't dealt with yet.
-    fn safe_link<'v>(&self, value: &'v Value) -> Option<&'v Value> {
+    pub(super) fn safe_link<'v>(&self, value: &'v Value) -> Option<&'v Value> {
         match &value.kind {
             ValueKind::Member { target, safe, .. } => {
                 self.safe_link(target).or((*safe && !self.known.contains_key(&target.id)).then_some(&**target))
@@ -319,6 +324,10 @@ impl Maker<'_, '_> {
         let codes = self.in_order(&[left, right]);
         let (a, mut b) = (codes[0].clone(), codes[1].clone());
         let types = (self.ty(left.id).solid(), self.ty(right.id).solid());
+        if matches!(operator, Operator::Equal | Operator::NotEqual) {
+            let question = self.equal((&a.text, &types.0), (&b.text, &types.1), operator);
+            return Code { text: question, is_stable: a.is_stable && b.is_stable };
+        }
         let is_whole = types.0 == Type::Int && types.1 == Type::Int;
         let mut a = a;
         if is_whole && matches!(operator, Operator::Divide | Operator::Remainder) {
@@ -326,6 +335,16 @@ impl Maker<'_, '_> {
         }
         let text = self.operation(operator, &a.text, &b.text, is_whole, types.0.is_number());
         Code { text, is_stable: a.is_stable && b.is_stable }
+    }
+
+    /// `==` or `!=`. A value that could be anything is compared with care.
+    fn equal(&mut self, a: (&str, &Type), b: (&str, &Type), operator: Operator) -> String {
+        let could_differ = |a: &Type, b: &Type| *a == Type::Variant && *b != Type::Null;
+        if could_differ(a.1, b.1) || could_differ(b.1, a.1) {
+            let not = if operator == Operator::NotEqual { "not " } else { "" };
+            return format!("({not}{}.same({}, {}))", self.runtime(), a.0, b.0);
+        }
+        format!("({} {} {})", a.0, operator.text(), b.0)
     }
 
     pub(super) fn operation(&self, operator: Operator, a: &str, b: &str, is_whole: bool, is_number: bool) -> String {
@@ -538,6 +557,18 @@ impl Maker<'_, '_> {
         self.guard_object(code, target)
     }
 
+    /// The name of the field whose own `set` or `get` is being made, when that is what the value is.
+    pub(super) fn own_field<'v>(&self, value: &'v Value) -> Option<&'v str> {
+        let name = match &value.inner().kind {
+            ValueKind::Name(name) => name,
+            ValueKind::Member { target, name, .. } if matches!(target.kind, ValueKind::This) => &name.text,
+            _ => return None,
+        };
+        let is_member = matches!(self.notes.uses.get(&value.inner().id), Some(Use::Member { .. }));
+        let is_own = is_member && self.function.split_once(' ').is_some_and(|(_, own)| own == name);
+        is_own.then_some(name)
+    }
+
     fn member(&mut self, value: &Value, target: &Value, name: &Name) -> Code {
         let used = self.notes.uses.get(&value.id).cloned();
         if let Some(Use::State(state)) = &used {
@@ -558,8 +589,7 @@ impl Maker<'_, '_> {
         };
         if matches!(target.kind, ValueKind::This) {
             // Inside `set`, only the bare name doesn't call `set` again.
-            let is_own = self.function == format!("set {}", name.text) || self.function == format!("get {}", name.text);
-            return unstable(if is_own { text } else { format!("self.{text}") });
+            return unstable(if self.own_field(value).is_some() { text } else { format!("self.{text}") });
         }
         let is_type = matches!(self.ty(target.id), Type::Name(_));
         let object = self.object(target);
@@ -581,7 +611,12 @@ impl Maker<'_, '_> {
         let is_time = matches!(self.notes.fits.get(&inner.id), Some(Type::Float)) && ty == Type::Void;
         let code = if is_time {
             let time = self.fitted(inner);
-            format!("__clock.seconds({}, {})", time.text, self.in_state())
+            if self.is_static {
+                let runtime = self.runtime();
+                format!("{runtime}.seconds({})", time.text)
+            } else {
+                format!("__clock.seconds({}, {})", time.text, self.in_state())
+            }
         } else {
             self.value(inner).text
         };
@@ -645,6 +680,7 @@ impl Maker<'_, '_> {
             std::mem::replace(&mut self.around, around),
             std::mem::take(&mut self.safe),
             self.watches_state,
+            std::mem::replace(&mut self.is_later, true),
             self.line,
             std::mem::take(&mut self.indent),
         );
@@ -655,7 +691,7 @@ impl Maker<'_, '_> {
                 m.close();
             });
         });
-        (self.leave, self.around, self.safe, self.watches_state, self.line, self.indent) = before;
+        (self.leave, self.around, self.safe, self.watches_state, self.is_later, self.line, self.indent) = before;
         let lines = super::render(&lines);
         format!("(func({}){gives}:\n{lines}{1}{2}{1})", written.join(", "), gdc::LINE, self.line)
     }
@@ -686,19 +722,19 @@ impl Maker<'_, '_> {
     }
 
     fn switch_value(&mut self, value: &Value, subject: &Value, arms: &[(Vec<Value>, Value)]) -> Code {
-        let ty = self.ty(subject.id).clone();
+        let subject_type = self.ty(subject.id).clone();
         let code = self.value(subject);
-        let subject = self.stable(code, ty);
+        let subject = self.stable(code, subject_type.clone());
         let ty = self.ty(value.id).clone();
         // The `default` goes last. An enum without one has every value, so its last arm needs no question.
         let (mut asked, mut rest): (Vec<_>, Vec<_>) = arms.iter().partition(|a| !a.0.is_empty());
         if rest.is_empty() {
             rest.extend(asked.pop());
         }
-        self.arms(&subject.text, &ty, &asked, rest.first().map(|a| &a.1))
+        self.arms((&subject.text, &subject_type), &ty, &asked, rest.first().map(|a| &a.1))
     }
 
-    fn arms(&mut self, subject: &str, ty: &Type, asked: &[&(Vec<Value>, Value)], otherwise: Option<&Value>) -> Code {
+    fn arms(&mut self, subject: (&str, &Type), ty: &Type, asked: &[&(Vec<Value>, Value)], otherwise: Option<&Value>) -> Code {
         let Some((first, rest)) = asked.split_first() else {
             return otherwise.map_or_else(|| stable("null"), |v| self.fitted(v));
         };
@@ -706,8 +742,13 @@ impl Maker<'_, '_> {
         self.either(&question, ty.clone(), |m| m.fitted(&first.1), |m| m.arms(subject, ty, rest, otherwise))
     }
 
-    pub(super) fn is_one_of(&mut self, subject: &str, patterns: &[Value]) -> String {
-        let tests: Vec<String> = patterns.iter().map(|p| format!("{subject} == {}", self.value(p).text)).collect();
+    /// Whether what a `switch` looks at is one of these.
+    pub(super) fn is_one_of(&mut self, subject: (&str, &Type), patterns: &[Value]) -> String {
+        let mut tests = Vec::new();
+        for pattern in patterns {
+            let (code, ty) = (self.value(pattern).text, self.ty(pattern.id).clone());
+            tests.push(self.equal(subject, (&code, &ty), Operator::Equal));
+        }
         format!("({})", tests.join(" or "))
     }
 }

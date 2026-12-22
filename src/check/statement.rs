@@ -114,6 +114,9 @@ impl<'p> Checker<'_, 'p> {
             StatementKind::Assign { target, operator, value } => self.assign(target, *operator, value),
             StatementKind::Step { target, up } => {
                 let ty = self.value(target, None);
+                if let Some(declared) = self.note().narrowed.get(&target.id).cloned() {
+                    self.note().types[target.id as usize] = declared;
+                }
                 self.assignable(target, &ty);
                 if !ty.is_number() && !ty.is_unknown() {
                     self.error(
@@ -121,7 +124,7 @@ impl<'p> Checker<'_, 'p> {
                         format!("{} needs a number, {} is {}", if *up { "++" } else { "--" }, self.short_text(target), self.world.a(&ty)),
                     );
                 }
-                self.changed(target, None);
+                self.recounted(target, &ty);
             }
             StatementKind::Value(value) => self.value_statement(value),
             StatementKind::Missing => {}
@@ -314,7 +317,7 @@ impl<'p> Checker<'_, 'p> {
             return;
         };
         let given = self.value(value, None);
-        self.changed(target, None);
+        self.recounted(target, &seen);
         if seen.is_unknown() || given.is_unknown() {
             return;
         }
@@ -340,6 +343,12 @@ impl<'p> Checker<'_, 'p> {
             }
             Some(_) => {}
         }
+    }
+
+    /// After `+=` or `++`: the new value is of the type the old one had.
+    fn recounted(&mut self, target: &Value, seen: &Type) {
+        let declared = self.note().ty(target.id).clone();
+        self.changed(target, Some((&declared, seen)));
     }
 
     /// Notes that a variable or field got a new value. `given` is the type of the place and of the value.
@@ -400,9 +409,22 @@ impl<'p> Checker<'_, 'p> {
                     self.assignable(inner, &inner_type);
                 }
             }
-            (ValueKind::Index { .. }, _) => {}
+            (ValueKind::Index { target: list, .. }, _) => self.not_in_const(list, target.span),
             _ if ty.is_unknown() => {}
             _ => self.error(target.span, format!("{} can't be changed", self.short_text(target))),
+        }
+    }
+
+    /// `NAMES[0] = "x"`, with a const list.
+    pub(super) fn not_in_const(&mut self, holder: &Value, span: Span) {
+        let is_const = match self.note().uses.get(&holder.inner().id) {
+            Some(Use::Member { member, .. }) => matches!(member.kind, MemberKind::Constant(_)),
+            _ => false,
+        };
+        if is_const {
+            self.error(span, format!("{} is const", self.short_text(holder)));
+        } else if let ValueKind::Index { target, .. } = &holder.inner().kind {
+            self.not_in_const(target, span);
         }
     }
 

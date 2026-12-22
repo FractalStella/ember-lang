@@ -5,6 +5,7 @@ use super::{Code, Maker, gdc};
 use crate::ast::*;
 use crate::check::notes::Use;
 use crate::check::world::{Function, Language, MemberKind, from_godot};
+use crate::godot::{LeftOut, Parameter};
 use crate::types::{ClassId, Type};
 
 /// Godot's functions that take and give anything, and what the ones for one kind of number end in.
@@ -23,12 +24,21 @@ impl Maker<'_, '_> {
         for (i, place) in filled.iter().take(last).enumerate() {
             out.push(match place {
                 Some(place) => codes[*place].text.clone(),
-                None => function.and_then(|f| f.parameters.get(i)).and_then(|p| p.default.as_deref()).unwrap_or("null").to_string(),
+                None => function.and_then(|f| f.parameters.get(i)).map_or_else(|| "null".into(), |p| self.default_code(p)),
             });
         }
         // `print(a, b, c)`: more than it has names for.
         out.extend(codes.iter().enumerate().filter(|(i, _)| !filled.contains(&Some(*i))).map(|(_, c)| c.text.clone()));
         out
+    }
+
+    /// What a parameter is when it's left out, for a place outside the function itself.
+    pub(super) fn default_code(&mut self, parameter: &Parameter) -> String {
+        match &parameter.default {
+            Some(LeftOut::Text(text)) => text.to_string(),
+            Some(LeftOut::Made(class, name)) => format!("{}.{name}()", self.class_ref(*class)),
+            None => "null".into(),
+        }
     }
 
     pub(super) fn call(&mut self, value: &Value, function: &Value, arguments: &[Argument]) -> Code {
@@ -56,7 +66,8 @@ impl Maker<'_, '_> {
         if let Some(Use::Global(name)) = &used {
             return self.global_call(value, name, known.as_deref(), arguments);
         }
-        let is_function = known.is_some() || matches!(used, Some(Use::ValueMember) | None);
+        let is_named = matches!(function.kind, ValueKind::Name(_) | ValueKind::Member { .. });
+        let is_function = known.is_some() || is_named && matches!(used, Some(Use::ValueMember) | None);
         let ValueKind::Member { target, name, .. } = &function.kind else {
             let code = self.value(function);
             let arguments = self.arguments(value.id, arguments, known.as_deref()).join(", ");

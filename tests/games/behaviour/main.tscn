@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://main.ember" id="main"]
 [ext_resource type="Script" path="res://basics.ember" id="basics"]
@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://boss_guard.ember" id="boss"]
 [ext_resource type="Script" path="res://interop.ember" id="interop"]
 [ext_resource type="Script" path="res://uses_ember.gd" id="uses"]
+[ext_resource type="Script" path="res://corners.ember" id="corners"]
 
 [node name="Main" type="Node"]
 script = ExtResource("main")
@@ -46,3 +47,6 @@ script = ExtResource("interop")
 
 [node name="UsesEmber" type="Node" parent="."]
 script = ExtResource("uses")
+
+[node name="Corners" type="Node" parent="."]
+script = ExtResource("corners")

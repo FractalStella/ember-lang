@@ -116,14 +116,18 @@ impl Maker<'_, '_> {
     pub(super) fn enum_ref(&mut self, id: crate::types::EnumId) -> String {
         let world = self.world;
         let e = world.enumeration(id);
+        // GDScript takes `Key` for Godot's own, also in a class with a `Key`.
+        let is_taken = !e.is_godot && world.godot.globals.contains_key(e.name.as_str());
         match e.owner {
             // The small classes of a file see what is in its main one.
-            Some(owner) if world.script(owner).is_some_and(|c| c.file == self.file && (owner == self.class || c.small.is_none())) => {
+            Some(owner)
+                if !is_taken && world.script(owner).is_some_and(|c| c.file == self.file && (owner == self.class || c.small.is_none())) =>
+            {
                 e.name.clone()
             }
             Some(owner) => format!("{}.{}", self.class_ref(owner), e.name),
             None if e.path.is_empty() => e.name.clone(),
-            None if e.path == world.project.sources[self.file].path => e.name.clone(),
+            None if !is_taken && e.path == world.project.sources[self.file].path => e.name.clone(),
             None => {
                 let main = world.by_path.get(&e.path).copied().filter(|m| has_global_name(world, *m));
                 let outer = main.map_or_else(|| self.file_name(&e.path), |m| world.class_name(m).to_string());

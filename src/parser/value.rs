@@ -163,15 +163,24 @@ impl Parser<'_> {
         let start = self.here();
         let Some(operators) = LEVELS.get(level) else { return self.prefix() };
         let mut left = self.bits(level + 1);
+        let mut count = 0;
         while let Some((_, operator)) = operators.iter().find(|(sign, _)| self.is_sign(sign)) {
             self.next();
             let right = self.bits(level + 1);
             left = self.binary(start, *operator, left, right);
+            count += 1;
+            if count == LONGEST {
+                self.give_up();
+            }
         }
         left
     }
 
     fn prefix(&mut self) -> Value {
+        self.nested(Self::any_prefix)
+    }
+
+    fn any_prefix(&mut self) -> Value {
         let start = self.here();
         if self.eat_word("await") {
             if self.is_word("tween") && !self.sign_at(1, ".") && !self.sign_at(1, "(") {
@@ -256,7 +265,10 @@ impl Parser<'_> {
     pub(super) fn postfix(&mut self) -> Value {
         let start = self.here();
         let mut value = self.basic();
-        loop {
+        for count in 0.. {
+            if count == LONGEST {
+                self.give_up();
+            }
             if self.is_sign(".") || self.is_sign("?.") {
                 let safe = self.is_sign("?.");
                 self.next();
@@ -271,9 +283,10 @@ impl Parser<'_> {
                 self.expect("]");
                 value = self.make(start, ValueKind::Index { target: Box::new(value), index: Box::new(index) });
             } else {
-                return value;
+                break;
             }
         }
+        value
     }
 
     pub(super) fn arguments(&mut self) -> Vec<Argument> {
@@ -484,6 +497,9 @@ impl Parser<'_> {
         Some(self.make(start, ValueKind::Lambda { parameters, body: Box::new(body) }))
     }
 }
+
+/// The most parts one calculation, or one chain of `.` and `( )`, can have.
+const LONGEST: usize = 1000;
 
 /// Words that start a statement: after `player.` and a new line they are not a member's name.
 const RESERVED_STARTS: &[&str] =
