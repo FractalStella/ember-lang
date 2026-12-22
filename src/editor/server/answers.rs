@@ -1,6 +1,7 @@
 //! Each question of the protocol, answered by the `View`.
 
 use super::{BROKEN, Server, files::Files};
+use crate::editor::coloured::{Block, BlockKind};
 use crate::editor::colours::{COLOURS, Colour};
 use crate::editor::find::{Rename, Target};
 use crate::editor::fixes::Fix;
@@ -103,6 +104,22 @@ impl Server<'_> {
     }
 }
 
+/// A part of what shows on hover, each piece with its text and the name of its colour.
+fn block(block: &Block, server: &Server) -> Json {
+    let kind = match block.kind {
+        BlockKind::Code => "code",
+        BlockKind::Text => "text",
+        BlockKind::Error => "error",
+        BlockKind::Warning => "warning",
+        BlockKind::Hint => "hint",
+    };
+    let parts = block.parts.iter().map(|(text, colour)| {
+        let part = Json::object([("text", text.as_str().into())]);
+        if let Some(colour) = colour { part.with("colour", server.colour_name(*colour)) } else { part }
+    });
+    Json::object([("kind", kind.into()), ("parts", parts.collect::<Vec<Json>>().into())])
+}
+
 impl At<'_, '_, '_> {
     /// Questions that scenes and GDScript can be asked too.
     fn about_any_file(&self, method: &str, params: &Json, positions: &Positions, server: &Server) -> Option<Answer> {
@@ -156,6 +173,13 @@ impl At<'_, '_, '_> {
                     let kind = if is_plain { "plaintext" } else { "markdown" };
                     let contents = Json::object([("kind", kind.into()), ("value", value.trim_end().into())]);
                     Json::object([("contents", contents), ("range", positions.range(tooltip.span))])
+                }
+            },
+            "ember/hover" => match view.pointed_at(file, self.at) {
+                None => Json::Null,
+                Some((span, blocks)) => {
+                    let blocks: Vec<Json> = blocks.iter().map(|b| block(b, server)).collect();
+                    Json::object([("range", positions.range(span)), ("blocks", blocks.into())])
                 }
             },
             "textDocument/signatureHelp" => self.call_help(),

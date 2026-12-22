@@ -65,6 +65,8 @@ impl View<'_, '_> {
                 }
                 (self.member_code(&member), text)
             }
+            // A state that doesn't exist only has an error.
+            Thing::State { owner, name } if world.state(*owner, name).is_empty() => return None,
             Thing::State { name, .. } => {
                 let (_, help) = help::tooltip("state")?;
                 let doc = self.doc(&named.thing);

@@ -66,7 +66,7 @@ pub const COLOURS: &[(Colour, &str, &str)] = &[
 ];
 
 /// Words that `RESERVED` doesn't have, because they are fine names elsewhere.
-const GAME_FUNCTIONS: &[&str] = &["find", "find_all", "cast_ray", "next_frame", "next_physics_frame", "state"];
+pub(super) const GAME_FUNCTIONS: &[&str] = &["find", "find_all", "cast_ray", "next_frame", "next_physics_frame", "state"];
 
 impl View<'_, '_> {
     /// The coloured parts of a file, in order. None goes over the end of a line.
@@ -85,7 +85,7 @@ impl View<'_, '_> {
         out
     }
 
-    fn colour_of(&self, thing: &Thing) -> Option<Colour> {
+    pub(super) fn colour_of(&self, thing: &Thing) -> Option<Colour> {
         let world = self.world();
         Some(match thing {
             Thing::Local(..) => Colour::Variable,
@@ -130,7 +130,7 @@ impl View<'_, '_> {
     }
 }
 
-fn colour_tokens(text: &str, tokens: &[Token], meanings: &HashMap<u32, Colour>, out: &mut Vec<(Span, Colour)>) {
+pub(super) fn colour_tokens(text: &str, tokens: &[Token], meanings: &HashMap<u32, Colour>, out: &mut Vec<(Span, Colour)>) {
     let is_sign = |at: Option<usize>, signs: &[&str]| {
         at.and_then(|i| tokens.get(i)).is_some_and(|t| matches!(&t.kind, Kind::Sign(s) if signs.contains(s)))
     };

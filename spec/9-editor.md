@@ -13,7 +13,8 @@ All of this is in v1. The compiler answers the editor's questions itself, so the
 
 ## Errors while you type
 
-- Underlined at once in the open file, with the one-line message on hover.
+- Underlined at once in the open file. The one-line message only shows on hover, never beside the code.
+- Names in a message have the same colour as in the code.
 - One list for the whole project, also for files that aren't open. Files with errors get a mark in the file list.
 - Pressing play with errors opens that list.
 - Goal: under 0.2 seconds for the open file and under 1 second for a project of 500 scripts. **[S17]**
@@ -50,6 +51,7 @@ Filled by code later. Using it before then is an error.
 0.9948 radians
 ```
 
+- They have the same colours as the code.
 - Your own things show their type and `///` text.
 - Ctrl+Click goes to where it was written. For Godot's things it opens Godot's docs, and for LINQ the Godot function it replaces. Without one, it opens Ember's own help.
 

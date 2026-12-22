@@ -52,6 +52,7 @@ On top of the usual questions, an editor can ask:
 | Question | Answer |
 |---|---|
 | `ember/help` with a `word` | the page of the spec about it, for places like `ember:tween` |
+| `ember/hover` with a `textDocument` and a `position` | what to show there: `blocks` of `code`, `text`, `error`, `warning` or `hint`, in `parts` with a `text` and a `colour` (the same names as in the code) |
 | `ember/lines` with a `textDocument` | the `lines` that can have a breakpoint, and the `callbacks` that Godot calls |
 | `ember/breakpoint` with a `textDocument` and a `line` | the line where that breakpoint goes |
 | `ember/calls` with the debugger's `calls` (`path`, `line`, `function`) | the name of each, `null` for those nobody wrote |

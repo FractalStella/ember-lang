@@ -1,5 +1,6 @@
 //! What the editor gets for its questions. `‸` in a file is where the cursor is.
 
+mod coloured;
 mod find;
 mod fixes;
 mod format;

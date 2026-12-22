@@ -1,6 +1,7 @@
 //! Answers what a code editor asks, from the same tree and checks that give the errors. `server` talks to the editor.
 
 pub mod call;
+pub mod coloured;
 pub mod colours;
 pub mod find;
 pub mod fixes;
