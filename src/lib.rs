@@ -2,6 +2,7 @@
 
 pub mod ast;
 pub mod check;
+pub mod editor;
 pub mod emit;
 pub mod godot;
 pub mod lexer;

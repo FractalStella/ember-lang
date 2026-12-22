@@ -14,10 +14,11 @@ pub struct Node {
     pub script: Option<String>,
     /// Reachable as `%Name`
     pub is_unique: bool,
+    pub groups: Vec<String>,
     pub properties: Vec<(String, String)>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Scene {
     pub nodes: Vec<Node>,
     /// The scenes in its nodes' fields, such as a `PackedScene bullet`: code creates those.
@@ -26,23 +27,33 @@ pub struct Scene {
     pub connected: Vec<String>,
 }
 
-/// One `[head key=value]` with the `key = value` lines below it.
-struct Section {
-    kind: String,
-    head: HashMap<String, String>,
-    lines: Vec<(String, String)>,
+/// Part of the text of a scene, with where it starts.
+#[derive(Debug, Clone, Copy)]
+pub struct Part<'a> {
+    pub start: usize,
+    pub text: &'a str,
+}
+
+/// One `[head key=value]` with the `key = value` parts below it.
+#[derive(Debug)]
+pub struct Section<'a> {
+    pub kind: &'a str,
+    /// With its brackets
+    pub head: Part<'a>,
+    pub lines: Vec<Part<'a>>,
 }
 
 pub fn read(text: &str) -> Scene {
     let mut resources: HashMap<String, String> = HashMap::new();
     let mut scene = Scene::default();
     for section in sections(text) {
-        let get = |key: &str| section.head.get(key).map(|v| v.trim_matches('"').to_string());
+        let (head, lines) = (section.attributes(), section.values());
+        let get = |key: &str| head.get(key).map(|v| v.trim_matches('"').to_string());
         let resource = |value: &str| {
             let id = value.strip_prefix("ExtResource(")?.trim_end_matches(')').trim().trim_matches('"');
             resources.get(id).cloned()
         };
-        match section.kind.as_str() {
+        match section.kind {
             "ext_resource" => {
                 if let (Some(id), Some(path)) = (get("id"), get("path")) {
                     resources.insert(id, path);
@@ -55,18 +66,19 @@ pub fn read(text: &str) -> Scene {
                     Some(".") => name.clone(),
                     Some(parent) => format!("{parent}/{name}"),
                 };
-                let property = |key: &str| section.lines.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
-                let values = section.lines.iter().flat_map(|(_, value)| value.split("ExtResource(").skip(1));
+                let property = |key: &str| lines.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
+                let values = lines.iter().flat_map(|(_, value)| value.split("ExtResource(").skip(1));
                 let held = values.filter_map(|v| resources.get(v.split(')').next()?.trim().trim_matches('"')));
                 scene.holds.extend(held.filter(|path| path.ends_with(".tscn")).cloned());
                 scene.nodes.push(Node {
                     name,
                     path,
                     class: get("type"),
-                    scene: section.head.get("instance").and_then(|v| resource(v)),
+                    scene: head.get("instance").and_then(|v| resource(v)),
                     script: property("script").and_then(resource),
                     is_unique: property("unique_name_in_owner") == Some("true"),
-                    properties: section.lines.clone(),
+                    groups: head.get("groups").map(|g| quoted_parts(g)).unwrap_or_default(),
+                    properties: lines.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
                 });
             }
             "connection" => scene.connected.extend(get("signal")),
@@ -76,79 +88,91 @@ pub fn read(text: &str) -> Scene {
     scene
 }
 
+/// The texts in `["enemies", "targets"]`
+fn quoted_parts(list: &str) -> Vec<String> {
+    list.split('"').skip(1).step_by(2).map(|part| part.to_string()).collect()
+}
+
 /// The class of a resource (`.tres`) and the path of its script.
 pub fn read_resource(text: &str) -> Option<(String, Option<String>)> {
     let sections = sections(text);
-    let unquoted = |v: &String| v.trim_matches('"').to_string();
-    let class = sections.first()?.head.get("type").map(unquoted)?;
-    let used = sections.iter().flat_map(|s| &s.lines).rev().find(|(k, _)| k == "script").map(|(_, v)| v.as_str());
-    let script =
-        sections.iter().find(|s| s.kind == "ext_resource" && used == s.head.get("id").map(|id| format!("ExtResource({id})")).as_deref());
-    Some((class, script.and_then(|s| s.head.get("path")).map(unquoted)))
+    let unquoted = |v: &&str| v.trim_matches('"').to_string();
+    let class = sections.first()?.attributes().get("type").map(unquoted)?;
+    let used = sections.iter().flat_map(Section::values).filter(|(k, _)| *k == "script").last().map(|(_, v)| v);
+    let files = sections.iter().filter(|s| s.kind == "ext_resource").map(Section::attributes);
+    let script = files.into_iter().find(|f| used == f.get("id").map(|id| format!("ExtResource({id})")).as_deref());
+    Some((class, script.and_then(|f| f.get("path").map(unquoted))))
 }
 
-fn sections(text: &str) -> Vec<Section> {
+/// The sections of a scene or resource. The editor looks for names in them too.
+pub fn sections(text: &str) -> Vec<Section<'_>> {
     let mut out: Vec<Section> = Vec::new();
-    let mut lines = text.lines();
-    while let Some(line) = lines.next() {
-        // Values and heads can go over several lines, as long as a bracket or a text is open.
-        let mut whole = line.to_string();
-        while is_open(&whole) {
-            let Some(next) = lines.next() else { break };
-            whole.push('\n');
-            whole.push_str(next);
-        }
-        if let Some(head) = whole.strip_prefix('[').and_then(|h| h.trim_end().strip_suffix(']')) {
-            let (kind, rest) = head.split_once(' ').unwrap_or((head, ""));
-            out.push(Section { kind: kind.to_string(), head: attributes(rest), lines: Vec::new() });
-        } else if let (Some((key, value)), Some(section)) = (whole.split_once(" = "), out.last_mut()) {
-            section.lines.push((key.to_string(), value.to_string()));
+    for part in parts(text) {
+        if let Some(inside) = part.text.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+            out.push(Section { kind: inside.split(' ').next().unwrap_or(inside), head: part, lines: Vec::new() });
+        } else if let Some(section) = out.last_mut().filter(|_| part.text.contains(" = ")) {
+            section.lines.push(part);
         }
     }
     out
 }
 
-/// Calls `each` with every letter outside a text and the depth of brackets there. Gives the depth at the end, or
-/// `None` when a text is still open.
-fn scan(text: &str, mut each: impl FnMut(usize, char, i32)) -> Option<i32> {
-    let (mut depth, mut quoted, mut escaped) = (0, false, false);
+impl<'a> Section<'a> {
+    /// `name="Door" type="Node3D" groups=["a", "b"]`
+    pub fn attributes(&self) -> HashMap<&'a str, &'a str> {
+        let inside = &self.head.text[1 + self.kind.len()..self.head.text.len() - 1];
+        let mut place = Place::default();
+        let ends: Vec<usize> = inside.char_indices().filter(|(_, c)| place.is_outside_after(*c) && *c == ' ').map(|(i, _)| i).collect();
+        let mut from = 0;
+        let mut out = HashMap::new();
+        for end in ends.into_iter().chain([inside.len()]) {
+            out.extend(inside[from..end].trim().split_once('='));
+            from = end;
+        }
+        out
+    }
+
+    pub fn values(&self) -> Vec<(&'a str, &'a str)> {
+        self.lines.iter().filter_map(|l| l.text.split_once(" = ")).collect()
+    }
+}
+
+/// The lines of a text. Values and heads can go over several, as long as a bracket or a text is open.
+fn parts(text: &str) -> Vec<Part<'_>> {
+    let mut out = Vec::new();
+    let (mut start, mut place) = (0, Place::default());
     for (i, c) in text.char_indices() {
-        if quoted {
-            quoted = escaped || c != '"';
-            escaped = !escaped && c == '\\';
-            continue;
+        if place.is_outside_after(c) && c == '\n' {
+            out.push(Part { start, text: text[start..i].trim_end() });
+            (start, place) = (i + 1, Place::default());
+        }
+    }
+    out.push(Part { start, text: text[start..].trim_end() });
+    out
+}
+
+/// Whether a letter is inside a text or brackets.
+#[derive(Default)]
+struct Place {
+    depth: i32,
+    is_text: bool,
+    is_escaped: bool,
+}
+
+impl Place {
+    /// Goes past a letter, and says whether nothing is open behind it.
+    fn is_outside_after(&mut self, c: char) -> bool {
+        if self.is_text {
+            self.is_text = self.is_escaped || c != '"';
+            self.is_escaped = !self.is_escaped && c == '\\';
+            return false;
         }
         match c {
-            '"' => quoted = true,
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => depth -= 1,
+            '"' => self.is_text = true,
+            '(' | '[' | '{' => self.depth += 1,
+            ')' | ']' | '}' => self.depth -= 1,
             _ => {}
         }
-        each(i, c, depth);
+        !self.is_text && self.depth <= 0
     }
-    (!quoted).then_some(depth)
-}
-
-fn is_open(text: &str) -> bool {
-    scan(text, |_, _, _| {}).is_none_or(|depth| depth > 0)
-}
-
-/// `name="Door" type="Node3D" groups=["a", "b"]`
-fn attributes(text: &str) -> HashMap<String, String> {
-    let mut ends = Vec::new();
-    scan(text, |i, c, depth| {
-        if c == ' ' && depth == 0 {
-            ends.push(i);
-        }
-    });
-    ends.push(text.len());
-    let mut from = 0;
-    let mut out = HashMap::new();
-    for end in ends {
-        if let Some((key, value)) = text[from..end].trim().split_once('=') {
-            out.insert(key.to_string(), value.to_string());
-        }
-        from = end;
-    }
-    out
 }

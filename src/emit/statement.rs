@@ -40,7 +40,7 @@ impl Maker<'_, '_> {
         for statement in &block.statements {
             if matches!(statement.kind, StatementKind::Block(_)) {
                 // GDScript has no blocks of their own, and two of them can use the same names.
-                self.at(statement.span);
+                self.quietly_at(statement.span);
                 self.push("if true:");
                 self.body_lines(|m| m.statement(statement));
             } else {
@@ -106,7 +106,7 @@ impl Maker<'_, '_> {
                 let needs = self.needs(body);
                 let in_state = self.in_state();
                 let work = self.function_text(&[], Leave::Nothing, |m| {
-                    m.watch(waits::statement(body));
+                    m.quietly(|m| m.watch(waits::statement(body)));
                     m.statement(body);
                 });
                 self.push(format!("__clock.after({}, {in_state}, {needs}, {work})", time.text));
@@ -117,7 +117,7 @@ impl Maker<'_, '_> {
                 let in_state = self.in_state();
                 let line = self.line_name("every");
                 let work = self.function_text(&[], Leave::Every, |m| {
-                    m.watch(waits::statement(body));
+                    m.quietly(|m| m.watch(waits::statement(body)));
                     m.statement(body);
                 });
                 self.push(format!("__clock.every({line}, {}, {in_state}, {needs}, {work})", time.text));
@@ -442,19 +442,25 @@ impl Maker<'_, '_> {
         self.push("while true:");
         self.in_loop(Around::Switch(again.clone()), |m| {
             m.switch_arms((&subject.text, &ty), arms);
-            m.push("break");
+            m.quietly(|m| m.push("break"));
         });
         if matches!(self.around.last(), Some(Around::Loop | Around::Switch(_))) {
+            let start = self.out.len();
             self.push(format!("if {again}:"));
             let next = Statement { kind: StatementKind::Continue, span: value.span };
             self.deeper(|m| m.statement(&next));
+            // The `continue` that was written has been a step already.
+            self.quiet_since(start);
         }
     }
 
     fn switch_arms(&mut self, subject: (&str, &Type), arms: &[Arm]) {
         let mut word = "if";
         for arm in arms.iter().filter(|a| !a.patterns.is_empty()) {
-            self.at(arm.body.span);
+            // Looking for the right arm is one step, on the line of the `switch`.
+            if word != "if" {
+                self.quietly_at(arm.body.span);
+            }
             let question = self.is_one_of(subject, &arm.patterns);
             self.push(format!("{word} {question}:"));
             self.body_lines(|m| m.statement(&arm.body));

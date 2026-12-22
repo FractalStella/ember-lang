@@ -98,7 +98,7 @@ impl Maker<'_, '_> {
             // The object was there first, so it's asked for first.
             let (object, method) = callee.text.rsplit_once('.').expect("it was just put together");
             let line = self.name("t");
-            self.out.insert(place, super::Line { number: self.line, indent: self.indent, text: format!("var {line} = {object}") });
+            self.out.insert(place, super::Line { number: self.number(), indent: self.indent, text: format!("var {line} = {object}") });
             callee = stable(format!("{line}.{method}"));
         }
         let code = format!("{}({arguments})", callee.text);

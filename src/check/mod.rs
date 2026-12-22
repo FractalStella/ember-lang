@@ -4,7 +4,7 @@ mod call;
 mod class;
 pub mod fit;
 pub mod flow;
-mod linq;
+pub mod linq;
 mod member;
 pub mod notes;
 mod operator;
@@ -21,6 +21,7 @@ use crate::source::{Level, Problem, Span};
 use crate::types::{ClassId, Type};
 use flow::Flow;
 use notes::Notes;
+pub use statement::TRANSITIONS;
 use std::collections::{HashMap, HashSet};
 use world::{Place, World};
 

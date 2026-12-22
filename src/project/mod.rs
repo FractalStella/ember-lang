@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 const SETTINGS: [&str; 2] = ["game.kgame", "project.godot"];
 
 /// An `.ember` file.
+#[derive(Clone)]
 pub struct Source {
     /// `res://enemies/zombie.ember`
     pub path: String,
@@ -35,7 +36,7 @@ impl Source {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Project {
     pub sources: Vec<Source>,
     pub scripts: BTreeMap<String, Script>,
@@ -43,6 +44,8 @@ pub struct Project {
     /// What each `.tres` holds: Godot's class, and the script it uses.
     pub resources: BTreeMap<String, (String, Option<String>)>,
     pub settings: Settings,
+    /// The text of the settings and of every script and scene that isn't Ember's: the editor looks for names in them.
+    pub texts: BTreeMap<String, String>,
     /// Every file, to know whether `load("res://...")` can work.
     pub files: BTreeSet<String>,
 }
@@ -72,6 +75,12 @@ impl Project {
     /// Adds or replaces a file. `path` counts from the game's folder.
     pub fn add(&mut self, path: &str, text: String) {
         let full = format!("res://{path}");
+        // What it was before says nothing about what it is now: a C# class can lose its `[GlobalClass]`.
+        self.scripts.remove(&full);
+        self.resources.remove(&full);
+        if !path.ends_with(".ember") && wants_text(path) {
+            self.texts.insert(full.clone(), text.clone());
+        }
         match path.rsplit('.').next().unwrap_or("") {
             "ember" => {
                 let source = Source::new(&full, text);
@@ -89,14 +98,29 @@ impl Project {
         }
         self.files.insert(full);
     }
+
+    /// Forgets a file that is gone.
+    pub fn remove(&mut self, path: &str) {
+        let full = format!("res://{path}");
+        self.sources.retain(|s| s.path != full);
+        self.scripts.remove(&full);
+        self.scenes.remove(&full);
+        self.resources.remove(&full);
+        self.texts.remove(&full);
+        self.files.remove(&full);
+        if SETTINGS.contains(&path) {
+            let left = SETTINGS.iter().find_map(|s| self.texts.get(&format!("res://{s}")));
+            self.settings = left.map(|text| settings::read(text)).unwrap_or_default();
+        }
+    }
 }
 
-fn wants_text(path: &str) -> bool {
+pub fn wants_text(path: &str) -> bool {
     matches!(path.rsplit('.').next(), Some("ember" | "gd" | "cs" | "tscn" | "tres")) || SETTINGS.contains(&path)
 }
 
 /// Every file of the game. Skips what Godot skips: hidden folders and those with a `.gdignore`.
-fn list_files(folder: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+pub fn list_files(folder: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
     if folder.join(".gdignore").exists() {
         return Ok(());
     }

@@ -44,7 +44,8 @@ if [ -n "${GODOT_MONO:-}" ]; then
 fi
 if [ -n "${KILN_SRC:-}" ]; then
     echo "== editor: Kiln's language server client"
-    (cd editor/client && cargo run -q -- ../ember_server.py ../game 2>/dev/null)
+    cargo build -q --release --manifest-path ../Cargo.toml
+    (cd editor/client && cargo run -q -- ../../../target/release/ember ../../../tests/games/coin_zombie 2>/dev/null)
 fi
 
 sleep 1

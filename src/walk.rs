@@ -11,6 +11,41 @@ pub enum Part<'a> {
 /// Called with each part. Says whether to look inside it.
 type Visit<'v, 'a> = &'v mut dyn FnMut(Part<'a>) -> bool;
 
+/// All the code in a class.
+pub fn class<'a>(class: &'a Class, visit: Visit<'_, 'a>) {
+    class.members.iter().for_each(|m| member(m, visit));
+}
+
+pub fn member<'a>(m: &'a Member, visit: Visit<'_, 'a>) {
+    m.tags.iter().flat_map(|t| &t.arguments).for_each(|a| value(&a.value, visit));
+    match &m.kind {
+        MemberKind::Field(f) => {
+            f.value.iter().for_each(|v| value(v, visit));
+            stays(f.stays.as_deref(), visit);
+            f.get.iter().for_each(|b| body(b, visit));
+            f.set.iter().for_each(|s| body(&s.body, visit));
+        }
+        MemberKind::Function(f) => function(f, visit),
+        MemberKind::Constructor { function: f, base } => {
+            base.iter().flatten().for_each(|a| value(&a.value, visit));
+            function(f, visit);
+        }
+        MemberKind::When(w) => {
+            value(&w.source, visit);
+            body(&w.body, visit);
+        }
+        MemberKind::Timed(s) => statement(s, visit),
+        MemberKind::State(s) => s.members.iter().for_each(|m| member(m, visit)),
+        MemberKind::Enum(e) => e.values.iter().filter_map(|(_, v)| v.as_ref()).for_each(|v| value(v, visit)),
+        MemberKind::Signal { .. } => {}
+    }
+}
+
+fn function<'a>(f: &'a Function, visit: Visit<'_, 'a>) {
+    f.parameters.iter().filter_map(|p| p.default.as_ref()).for_each(|v| value(v, visit));
+    f.body.iter().for_each(|b| body(b, visit));
+}
+
 pub fn body<'a>(body: &'a Body, visit: Visit<'_, 'a>) {
     match body {
         Body::Block(b) => block(b, visit),

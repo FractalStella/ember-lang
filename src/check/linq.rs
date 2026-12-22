@@ -28,6 +28,21 @@ pub const NAMES: &[&str] = &[
     "of_type",
 ];
 
+/// The function of Godot's lists that does the same.
+pub fn godot_function(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "where" => "filter",
+        "select" => "map",
+        "order_by" | "order_by_descending" => "sort_custom",
+        "any" => "any",
+        "all" => "all",
+        "count" => "size",
+        "sum" => "reduce",
+        "take" | "skip" => "slice",
+        _ => return None,
+    })
+}
+
 impl Checker<'_, '_> {
     pub(super) fn linq(&mut self, value: &Value, target: &Value, name: &str, arguments: &[Argument]) -> Type {
         let list = self.note().ty(target.id).solid();

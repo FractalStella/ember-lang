@@ -41,7 +41,7 @@ impl<'p> Maker<'_, 'p> {
     pub(super) fn states(&mut self, id: ClassId, written: &'p Class) {
         let world = self.world;
         let Some(class) = world.script(id).filter(|c| !c.states.is_empty()) else { return };
-        self.at(written.name.span);
+        self.quietly_at(written.name.span);
         let has_states = |c: ClassId| world.script(c).is_some_and(|c| !c.states.is_empty());
         let is_first = !self.has_above(id, has_states);
         let all: Vec<String> = world.state_names(id).iter().map(|s| s.to_string()).collect();
@@ -90,7 +90,7 @@ impl<'p> Maker<'_, 'p> {
         names.sort();
         names.dedup();
         for name in names {
-            self.at(written.name.span);
+            self.quietly_at(written.name.span);
             self.picker(id, name, &all);
         }
     }
@@ -103,7 +103,7 @@ impl<'p> Maker<'_, 'p> {
                 self.state_field(name, member, field);
             }
         }
-        self.at(state.name.span);
+        self.quietly_at(state.name.span);
         self.push(format!("func __{name}_start() -> void:"));
         self.function_body(&Type::Void, Vec::new(), false, |m| {
             if state.is_override {
@@ -135,7 +135,7 @@ impl<'p> Maker<'_, 'p> {
         for special in ["enter", "exit"] {
             let written = state.members.iter().any(|m| matches!(&m.kind, MemberKind::Function(f) if f.name.text == special));
             if !written && !state.is_override {
-                self.at(state.name.span);
+                self.quietly_at(state.name.span);
                 self.push(format!("func __{name}_{special}() -> void:"));
                 self.deeper(|m| m.push("pass"));
             }
@@ -152,7 +152,7 @@ impl<'p> Maker<'_, 'p> {
     }
 
     fn state_field(&mut self, state: &str, member: &Member, field: &'p Field) {
-        self.at(member.span);
+        self.quietly_at(member.span);
         let Some(ty) = self.notes.locals.get(&field.id).map(|l| l.ty.clone()) else { return };
         let written = self.type_ref(&ty);
         let name = format!("__{state}_{}", field.name.text);

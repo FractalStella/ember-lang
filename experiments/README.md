@@ -36,7 +36,7 @@ d70adfa, plus `engine/ember.patch`. All on Linux; the web export ran in Chromium
   names.
 - **C#** (`csharp/`): Ember can use a `[GlobalClass]` C# class as a type. C# reaches an Ember node with `Call`, `Get`, `Set`.
 - **Editor** (`editor/`): `editor/client` compiles Kiln's own `services/csharp/server.rs` unchanged and talks to
-  `ember_server.py`. Errors, suggestions, tooltip, definition and colours arrive. Kiln would need one `Spec` entry in
+  `ember editor`. Problems, quick fixes, suggestions, tooltips, rename and the rest arrive. Kiln would need one `Spec` entry in
   `src/lang/servers.rs`.
 
 ## Lowering that works

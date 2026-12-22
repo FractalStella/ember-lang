@@ -8,7 +8,8 @@ use crate::ast::{File, Id, Name, TypeKind, TypeRef};
 use crate::lexer::{self, Comment, Kind, Token};
 use crate::source::{Problem, Span};
 
-const RESERVED: &[&str] = &[
+/// Words that can't be a name.
+pub const RESERVED: &[&str] = &[
     "abstract",
     "and",
     "as",
@@ -59,6 +60,7 @@ const RESERVED: &[&str] = &[
 pub const GAME_WORDS: &[&str] =
     &["after", "check", "cooldown", "enter", "every", "exit", "get", "go", "set", "stays", "state", "to", "tween", "when", "with"];
 
+#[derive(Clone)]
 pub struct Parsed {
     pub file: File,
     pub comments: Vec<Comment>,

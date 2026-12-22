@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Plays the test games for real: in the editor's engine, as exported Linux games and as web exports in a browser.
 #   GODOT=<engine built with engine/ember.patch> LINUX_TEMPLATE=<...> WEB_TEMPLATE=<...> tests/games.sh
-# Optional, for C#: GODOT_MONO=<official Godot 4.8 .NET> (needs the .NET 10 SDK). WAYS="play linux web" picks fewer ways.
+# Optional, for C#: GODOT_MONO=<official Godot 4.8 .NET> (needs the .NET 10 SDK). WAYS="play linux web stepping" picks fewer ways.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-: "${GODOT:?}" "${LINUX_TEMPLATE:?}" "${WEB_TEMPLATE:?}"
+: "${GODOT:?}"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 cargo build -q || exit 1
@@ -48,6 +48,12 @@ csharp() {
     timeout 60 "$GODOT_MONO" --headless --path "$folder" 2>&1
 }
 
+# Needs only the engine: WAYS=stepping.
+stepping() {
+    copy stepping stepping
+    python3 tests/stepping.py "$GODOT" "$out/stepping"
+}
+
 failed=0
 expect() { # <name> <text that has to be in what it printed>
     if grep -aqF -- "$2" "$out/$1.txt"; then echo "good    $1: $2"; else
@@ -57,12 +63,17 @@ expect() { # <name> <text that has to be in what it printed>
     fi
 }
 
+ways=${WAYS:-play linux web stepping}
+if [[ $ways == *stepping* ]]; then
+    stepping || failed=1
+    ways=${ways/stepping/}
+fi
 for game in behaviour faults; do
-    for way in ${WAYS:-play linux web}; do $way $game >"$out/$way-$game.txt" & done
+    for way in $ways; do $way $game >"$out/$way-$game.txt" & done
 done
 [ -z "${GODOT_MONO:-}" ] || csharp >"$out/csharp.txt" &
 wait
-for way in ${WAYS:-play linux web}; do
+for way in $ways; do
     for game in behaviour faults; do expect $way-$game "failed: 0"; done
 done
 [ ! -f "$out/linux-faults.txt" ] || expect linux-faults "main.ember:62 car is empty or was destroyed"

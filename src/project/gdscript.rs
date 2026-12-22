@@ -232,8 +232,9 @@ fn guess_type(value: &str) -> Option<String> {
 }
 
 fn parameters(text: &str) -> Vec<Parameter> {
-    let Some(inside) = text.strip_prefix('(') else { return Vec::new() };
-    let inside = &inside[..text.len() - after_brackets(text).len() - 2];
+    let Some(inside) = text[..text.len() - after_brackets(text).len()].strip_prefix('(') else { return Vec::new() };
+    // While somebody types, the `)` can still be missing.
+    let inside = inside.strip_suffix(')').unwrap_or(inside);
     let mut parts = vec![String::new()];
     let mut depth = 0;
     for c in inside.chars() {

@@ -52,12 +52,8 @@ impl Checker<'_, '_> {
             }
             return;
         };
-        let Some(needed) = self.world.namespace(class) else { return };
-        let file = &self.world.project.sources[self.file].parsed.file;
-        let own = file.namespace.as_ref().map_or("", |n| n.text.as_str());
-        let inside = own == needed || own.strip_prefix(needed).is_some_and(|rest| rest.starts_with('.'));
-        let written = self.text(span).starts_with(needed);
-        if !inside && !written && !file.usings.iter().any(|u| u.name.text == needed) {
+        let Some(needed) = self.world.needed_using(class, self.file) else { return };
+        if !self.text(span).starts_with(needed) {
             self.error(span, format!("{} is in {needed}: add using {needed};", self.world.class_name(class)));
         }
     }
@@ -316,9 +312,9 @@ impl Checker<'_, '_> {
         }
         let class = self.class.expect("a node is a class");
         let mut found: Option<Type> = None;
-        for (scene, at) in self.scenes_with(class) {
+        for (scene, at) in self.world.scenes_with(class) {
             let short = scene.rsplit('/').next().unwrap_or(&scene).to_string();
-            let target = if unique { self.unique_node(&scene, path) } else { resolve_path(&at, path) };
+            let target = if unique { self.world.unique_node(&scene, path) } else { world::resolve_path(&at, path) };
             // Above the root of this scene: that depends on where the scene is put.
             let Some(target) = target else {
                 if unique && self.world.knows_scene(&scene) && !optional {
@@ -348,29 +344,6 @@ impl Checker<'_, '_> {
         finish(found.or(wanted).unwrap_or(Type::Unknown))
     }
 
-    /// The scenes, and the place in them, where a class or one built on it is used.
-    pub(super) fn scenes_with(&self, class: ClassId) -> Vec<(String, String)> {
-        let mut out = Vec::new();
-        for (path, scene) in &self.world.project.scenes {
-            for node in &scene.nodes {
-                let script = node.script.as_ref().and_then(|s| self.world.by_path.get(s));
-                if script.is_some_and(|c| self.world.is_built_on(*c, class)) {
-                    out.push((path.clone(), node.path.clone()));
-                }
-            }
-        }
-        out
-    }
-
-    fn unique_node(&self, scene: &str, name: &str) -> Option<String> {
-        // A scene built on another one only lists what it changes.
-        let scenes = &self.world.project.scenes;
-        let base = |scene: &&str| scenes.get(*scene)?.nodes.iter().find(|n| n.path.is_empty())?.scene.as_deref();
-        let line = std::iter::successors(Some(scene), base).take(scenes.len());
-        let mut nodes = line.filter_map(|scene| scenes.get(scene)).flat_map(|scene| &scene.nodes);
-        nodes.find(|n| n.is_unique && n.name == name).map(|n| n.path.clone())
-    }
-
     // Used by the class checks
 
     pub(super) fn language(&self, class: ClassId) -> Option<Language> {
@@ -386,19 +359,6 @@ pub(super) fn chain(value: &Value) -> Option<bool> {
         ValueKind::Index { target, .. } => chain(target),
         _ => None,
     }
-}
-
-/// The path of a node counted from the root, or `None` above it.
-pub fn resolve_path(from: &str, path: &str) -> Option<String> {
-    let mut parts: Vec<&str> = from.split('/').filter(|p| !p.is_empty()).collect();
-    for part in path.split('/') {
-        match part {
-            ".." => _ = parts.pop()?,
-            "." => {}
-            _ => parts.push(part),
-        }
-    }
-    Some(parts.join("/"))
 }
 
 /// Godot's list functions take and give anything: these know what is in the list.

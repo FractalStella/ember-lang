@@ -132,7 +132,22 @@ void enums() {
         Kind.Weapon => "weapon"
     };
     same("switch value", label, "food");
+    same("switch on one line", price_of(Kind.Weapon) + price_of(Kind.Key), 9);
+    kinds_seen = 0;
+    see(Kind.Food);
+    see(Kind.Key);
+    same("if on one line", kinds_seen, 1);
 }
+
+int price_of(Kind kind) => switch (kind) {
+    Kind.Key => 1,
+    Kind.Food => 3,
+    Kind.Weapon => 8,
+};
+
+int kinds_seen = 0;
+
+void see(Kind kind) => if (kind == Kind.Food) kinds_seen++;
 
 string name_of(int n) {
     switch (n) {

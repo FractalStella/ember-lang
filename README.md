@@ -21,15 +21,16 @@ void collect(Player player) {
 }
 ```
 
-**Status:** the spec was approved on 2026-12-22. The compiler checks whole projects and its games run in Godot, on Linux and on the web. The editor comes next.
+**Status:** the spec was approved on 2026-12-22. The compiler checks whole projects and its games run in Godot, on Linux and on the web. It answers everything a code editor asks. Forge doesn't use it yet: that is next.
 
 ## The compiler
 
 ```sh
 cargo run -- check <game folder>   # finds mistakes in every script
 cargo run -- build <game folder>   # the same, then compiles the scripts
-cargo test                         # every error and warning in the spec, and half-written code
-tests/games.sh                     # plays the test games in Godot, exported and in a browser
+cargo run -- editor                # answers a code editor, over the language server protocol
+cargo test                         # every error and warning in the spec, half-written code, what the editor gets
+tests/games.sh                     # plays the test games in Godot, exported and in a browser, and steps through one
 ```
 
 It has no dependencies. A game needs an engine and export templates built with [engine/ember.patch](engine/ember.patch).
@@ -40,8 +41,24 @@ It has no dependencies. A game needs an engine and export templates built with [
 | `src/project` | reads the scenes, settings, GDScript and C# around it |
 | `src/check` | knows every type, finds the mistakes |
 | `src/emit` | writes what Godot runs, into the game's `.godot/ember` |
+| `src/editor` | colours, suggestions, tooltips, rename, quick fixes, formatting, and what a paused game looks like |
 | `runtime` | the part of `after`, `state`, `tween`... that runs in the game |
 | `data` | what Godot has, made by `tools/godot_api.py` |
+
+What comes from Godot is under [its own license](data/GODOT_LICENSE.txt).
+
+On top of the usual questions, an editor can ask:
+
+| Question | Answer |
+|---|---|
+| `ember/help` with a `word` | the page of the spec about it, for places like `ember:tween` |
+| `ember/hover` with a `textDocument` and a `position` | what to show there: `blocks` of `code`, `text`, `error`, `warning` or `hint`, in `parts` with a `text` and a `colour` (the same names as in the code) |
+| `ember/lines` with a `textDocument` | the `lines` that can have a breakpoint, and the `callbacks` that Godot calls |
+| `ember/breakpoint` with a `textDocument` and a `line` | the line where that breakpoint goes |
+| `ember/calls` with the debugger's `calls` (`path`, `line`, `function`) | the name of each, `null` for those nobody wrote |
+| `ember/variables` with a `call` and its `variables` (`name`, `value`) | groups of variables with their names and types |
+
+Lines count from 0, but in `calls` from 1, as Godot's debugger does.
 
 ## The spec
 

@@ -1,7 +1,7 @@
 //! Places in a file, and the messages that point at them.
 
 /// Part of a file, in bytes from its start.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Span {
     pub start: u32,
     pub end: u32,
@@ -36,6 +36,11 @@ impl Lines {
     /// The line a position is on, counted from 1.
     pub fn line(&self, position: u32) -> u32 {
         self.starts.partition_point(|s| *s <= position) as u32
+    }
+
+    /// Where a line starts. Counted from 1, and past the last one it gives nothing.
+    pub fn start(&self, line: u32) -> Option<u32> {
+        self.starts.get(line.checked_sub(1)? as usize).copied()
     }
 
     /// Line and column, both counted from 1. The column counts bytes.
@@ -78,15 +83,18 @@ pub fn closest<'a>(word: &str, known: impl IntoIterator<Item = &'a str>) -> Opti
     let limit = (word.chars().count() / 3).clamp(1, 3);
     // People rarely get the first letter wrong: with another one, only a single mistake counts.
     let limit_for = |k: &str| if k.chars().next() == word.chars().next() { limit } else { 1 };
-    known.into_iter().map(|k| (distance(word, k, limit), k)).filter(|(d, k)| *d <= limit_for(k) && *d > 0).min().map(|(_, k)| k)
+    let letters: Vec<char> = word.chars().collect();
+    let far = |k: &str| (distance(&letters, k, limit_for(k)), limit_for(k));
+    known.into_iter().map(|k| (far(k), k)).filter(|((d, most), _)| d <= most && *d > 0).map(|((d, _), k)| (d, k)).min().map(|(_, k)| k)
 }
 
 /// How many letters to add, remove, change or swap. Gives `limit + 1` when it is more than the limit.
-fn distance(a: &str, b: &str, limit: usize) -> usize {
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    if a.len().abs_diff(b.len()) > limit {
+fn distance(a: &[char], b: &str, limit: usize) -> usize {
+    // A mistyped name is compared with thousands: most are ruled out by their length alone.
+    if a.len().abs_diff(b.chars().count()) > limit {
         return limit + 1;
     }
+    let b: Vec<char> = b.chars().collect();
     let mut before = vec![0; b.len() + 1];
     let mut last: Vec<usize> = (0..=b.len()).collect();
     for i in 1..=a.len() {
@@ -97,6 +105,10 @@ fn distance(a: &str, b: &str, limit: usize) -> usize {
             if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
                 row[j] = row[j].min(before[j - 2] + 1);
             }
+        }
+        // A swap looks back two rows, so both have to be too far.
+        if last.iter().chain(&row).all(|d| *d > limit) {
+            return limit + 1;
         }
         before = std::mem::replace(&mut last, row);
     }

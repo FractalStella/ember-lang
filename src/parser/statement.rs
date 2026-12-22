@@ -21,7 +21,7 @@ const CHANGES: &[(&str, Option<Operator>)] = &[
 ];
 
 impl Parser<'_> {
-    fn done(&self, start: Span, kind: StatementKind) -> Statement {
+    pub(super) fn done(&self, start: Span, kind: StatementKind) -> Statement {
         Statement { kind, span: self.since(start) }
     }
 

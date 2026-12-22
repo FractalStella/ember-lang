@@ -61,7 +61,7 @@ impl<'p> Maker<'_, 'p> {
                 let class = world.script(id).expect("it came from the list of scripts");
                 let written = world.written(id).expect("an Ember class has its source");
                 m.class = id;
-                m.at(written.name.span);
+                m.quietly_at(written.name.span);
                 if class.small.is_none() {
                     m.members(id, written);
                 } else if !class.is_interface {
@@ -76,7 +76,7 @@ impl<'p> Maker<'_, 'p> {
         });
         self.header();
         self.append(lines, 0);
-        self.line = 1;
+        (self.line, self.is_quiet) = (1, true);
         for (ty, name) in std::mem::take(&mut self.boxes) {
             self.push(format!("class {name}:"));
             self.deeper(|m| {
@@ -91,12 +91,12 @@ impl<'p> Maker<'_, 'p> {
     fn header(&mut self) {
         let world = self.world;
         let source = &world.project.sources[self.file];
-        self.line = 1;
+        (self.line, self.is_quiet) = (1, true);
         let main = source.parsed.file.main.as_ref();
         let id = world.by_path.get(&source.path).copied();
         let mut parent = "RefCounted".to_string();
         if let (Some(main), Some(id)) = (main, id) {
-            self.at(main.name.span);
+            self.quietly_at(main.name.span);
             self.class = id;
             for tag in &main.tags {
                 match (tag.name.text.as_str(), tag.arguments.first().map(|a| &a.value.kind)) {
@@ -153,7 +153,7 @@ impl<'p> Maker<'_, 'p> {
             let shown: Vec<String> = parameters.iter().map(|p| format!("{}: {}", word(&p.name), self.type_ref(&p.ty))).collect();
             self.push(format!("signal {}({})", word(&name.text), shown.join(", ")));
         }
-        self.at(written.name.span);
+        self.quietly_at(written.name.span);
         self.helpers(id);
         for member in &written.members {
             if let MemberKind::Field(field) = &member.kind {
@@ -282,6 +282,7 @@ impl<'p> Maker<'_, 'p> {
             return self.push(line);
         }
         self.push(format!("{line}:"));
+        self.is_quiet = true;
         self.deeper(|m| {
             if has_setter {
                 m.setter(id, field, ty, property);
@@ -361,7 +362,10 @@ impl<'p> Maker<'_, 'p> {
         let name = format!("__start_{}_{}", self.world.class_name(self.class), field.name.text);
         let written = self.type_ref(ty);
         self.push(format!("{}func {name}() -> {written}:", if is_static { "static " } else { "" }));
+        // The field that calls it is the step.
+        let start = self.out.len();
         self.append(lines, indent);
+        self.quiet_since(start);
         self.deeper(|m| m.push(format!("return {code}")));
         Some(format!("{name}()"))
     }
@@ -482,7 +486,7 @@ impl<'p> Maker<'_, 'p> {
             if owner != id && lines.is_empty() {
                 continue;
             }
-            self.at(written.name.span);
+            self.quietly_at(written.name.span);
             self.push(format!("{}func __after_{name}() -> void:", if is_static { "static " } else { "" }));
             self.body_lines(|m| {
                 if owner != id {
@@ -549,7 +553,7 @@ impl<'p> Maker<'_, 'p> {
 
     /// Writes a function: its first line and its body.
     pub(super) fn function(&mut self, name: &str, function: &Function, info: &crate::check::world::Function, is_static: bool) {
-        self.at(function.name.span);
+        self.quietly_at(function.name.span);
         self.is_static = is_static;
         let (parameters, boxes) = self.parameters(function, info);
         let gives = self.type_ref(&info.gives);
@@ -568,7 +572,7 @@ impl<'p> Maker<'_, 'p> {
     fn default_functions(&mut self, function: &Function, info: &crate::check::world::Function, is_static: bool) {
         for (parameter, known) in function.parameters.iter().zip(info.parameters.iter()) {
             let (Some(default), Some(LeftOut::Made(_, name))) = (&parameter.default, &known.default) else { continue };
-            self.at(parameter.name.span);
+            self.quietly_at(parameter.name.span);
             let is_static = is_static || self.notes.constants.contains(&parameter.id);
             let gives = self.type_ref(&known.ty);
             self.push(format!("{}func {name}() -> {gives}:", if is_static { "static " } else { "" }));
@@ -583,8 +587,10 @@ impl<'p> Maker<'_, 'p> {
         self.leave = if *gives == Type::Void { Leave::Nothing } else { Leave::Value(gives.clone()) };
         self.safe.clear();
         self.body_lines(|m| {
-            boxes.into_iter().for_each(|b| m.push(b));
-            m.watch(waits);
+            m.quietly(|m| {
+                boxes.into_iter().for_each(|b| m.push(b));
+                m.watch(waits);
+            });
             make(m);
             m.close();
         });
@@ -627,10 +633,12 @@ impl<'p> Maker<'_, 'p> {
         let Some(own) = world.script(id).and_then(|c| c.constructor.clone()) else { return };
         let info = crate::check::world::Function { parameters: own, ..crate::check::world::Function::empty() };
         let (parameters, boxes) = self.parameters(function, &info);
+        self.is_quiet = true;
         self.push(format!("func _init({parameters}) -> void:"));
         let above = world.parent(id).and_then(|p| world.line(p).find_map(|c| world.script(c).and_then(|c| c.constructor.clone())));
         let Some(body) = &function.body else { return };
         self.function_body(&Type::Void, boxes, false, |m| {
+            m.is_quiet = base.is_none();
             if let Some(above) = above {
                 let given = base.unwrap_or_default();
                 let codes = m.in_order(&given.iter().map(|a| &a.value).collect::<Vec<_>>());
@@ -654,7 +662,7 @@ impl<'p> Maker<'_, 'p> {
     // What happens just before `ready()`
 
     fn setup(&mut self, id: ClassId, written: &'p Class) {
-        self.at(written.name.span);
+        self.quietly_at(written.name.span);
         let class = self.world.class_name(id).to_string();
         let mut late = Vec::new();
         for member in &written.members {
@@ -685,16 +693,21 @@ impl<'p> Maker<'_, 'p> {
                 m.deeper(|m| m.push(format!("{0} = {0}", word(name))));
             }
             starts.into_iter().for_each(|s| m.start(s));
-            m.push("return true");
+            m.quietly(|m| m.push("return true"));
         });
     }
 
     /// A `when`, `after` or `every`, in the class or in a state.
     pub(super) fn start(&mut self, member: &'p Member) {
-        self.at(member.span);
+        // Getting it going is no step: what it does is one, when it happens.
+        self.quietly_at(member.span);
         match &member.kind {
             MemberKind::When(when) => self.when(when),
-            MemberKind::Timed(statement) => self.statement(statement),
+            MemberKind::Timed(statement) => {
+                let start = self.out.len();
+                self.statement(statement);
+                self.quiet_since(start);
+            }
             _ => {}
         }
     }
