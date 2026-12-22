@@ -241,7 +241,8 @@ impl<'p> World<'p> {
         if name.is_empty() {
             return;
         }
-        let taken = self.names.get(name).map(|old| self.script(*old).map_or_else(String::new, |c| c.path.trim_start_matches("res://").to_string()));
+        let taken =
+            self.names.get(name).map(|old| self.script(*old).map_or_else(String::new, |c| c.path.trim_start_matches("res://").to_string()));
         let taken = taken.or_else(|| self.godot.class_ids.contains_key(name).then(String::new));
         let Some(place) = taken else {
             self.names.insert(name.to_string(), id);
@@ -342,7 +343,8 @@ impl<'p> World<'p> {
             let counted = self.godot.class_ids.get("RefCounted").copied();
             if class.language != Language::Ember {
                 let parent = self.script_source(id).and_then(|s| s.parent.clone());
-                self.classes[index].parent = parent.and_then(|p| self.find_script_class(&p, id)).filter(|p| !self.is_built_on(*p, id)).or(counted);
+                self.classes[index].parent =
+                    parent.and_then(|p| self.find_script_class(&p, id)).filter(|p| !self.is_built_on(*p, id)).or(counted);
                 continue;
             }
             let (file, written) = (class.file, self.written(id).expect("an Ember class has its source"));
@@ -433,14 +435,28 @@ impl<'p> World<'p> {
         let Some(script) = self.script_source(id) else { return };
         for member in &script.members {
             if let gdscript::MemberKind::Enum(values) = &member.kind {
-                self.enums.push(Enum { name: member.name.clone(), owner: Some(id), path: String::new(), values: values.clone(), is_flags: false, is_godot: true });
+                self.enums.push(Enum {
+                    name: member.name.clone(),
+                    owner: Some(id),
+                    path: String::new(),
+                    values: values.clone(),
+                    is_flags: false,
+                    is_godot: true,
+                });
                 let kind = MemberKind::Enum(EnumId(self.enums.len() as u32 - 1));
                 self.script_mut(id).members.insert(member.name.clone(), godot_member(&member.name, Some(id), kind, true));
             }
         }
         for member in &script.members {
             let parameters = |list: &[gdscript::Parameter]| -> Rc<[Parameter]> {
-                list.iter().map(|p| Parameter { name: p.name.as_str().into(), ty: self.script_type(p.ty.as_deref(), id), optional: p.optional, default: None }).collect()
+                list.iter()
+                    .map(|p| Parameter {
+                        name: p.name.as_str().into(),
+                        ty: self.script_type(p.ty.as_deref(), id),
+                        optional: p.optional,
+                        default: None,
+                    })
+                    .collect()
             };
             let kind = match &member.kind {
                 gdscript::MemberKind::Variable(ty) => MemberKind::Field(Field {
@@ -527,7 +543,8 @@ impl<'p> World<'p> {
             return;
         }
         let is_static = written.modifiers.is_static || matches!(kind, MemberKind::Constant(_) | MemberKind::Enum(_));
-        let member = Member { name: name.text.clone(), owner: Some(id), kind, access: written.modifiers.access, is_static, span: name.span };
+        let member =
+            Member { name: name.text.clone(), owner: Some(id), kind, access: written.modifiers.access, is_static, span: name.span };
         let class = self.script_mut(id);
         let file = class.file;
         if class.members.insert(name.text.clone(), member).is_some() {
@@ -556,7 +573,14 @@ impl<'p> World<'p> {
                     let mut members = HashMap::new();
                     for inner in &state.members {
                         let Some((name, kind)) = self.member_kind(inner, place, problems) else { continue };
-                        let made = Member { name: name.text.clone(), owner: Some(id), kind, access: Access::Private, is_static: false, span: name.span };
+                        let made = Member {
+                            name: name.text.clone(),
+                            owner: Some(id),
+                            kind,
+                            access: Access::Private,
+                            is_static: false,
+                            span: name.span,
+                        };
                         if members.insert(name.text.clone(), made).is_some() {
                             problems.add(file, Problem::error(name.span, format!("{} already exists in {}", name.text, state.name.text)));
                         }
@@ -688,7 +712,8 @@ impl<'p> World<'p> {
 
     /// Whether `id` is `base`, or built on it, or has promised it.
     pub fn is_built_on(&self, id: ClassId, base: ClassId) -> bool {
-        self.line(id).any(|c| c == base || self.script(c).is_some_and(|c| c.interfaces.iter().any(|i| *i != id && self.is_built_on(*i, base))))
+        self.line(id)
+            .any(|c| c == base || self.script(c).is_some_and(|c| c.interfaces.iter().any(|i| *i != id && self.is_built_on(*i, base))))
     }
 
     pub fn is_godot_kind(&self, id: ClassId, name: &str) -> bool {
@@ -777,7 +802,10 @@ impl<'p> World<'p> {
 
     /// Whether everything in a scene could be read. Imported models (`.glb`) and binary scenes can't.
     pub fn knows_scene(&self, scene: &str) -> bool {
-        self.project.scenes.get(scene).is_some_and(|s| s.nodes.iter().all(|n| n.scene.as_deref().is_none_or(|i| i != scene && self.knows_scene(i))))
+        self.project
+            .scenes
+            .get(scene)
+            .is_some_and(|s| s.nodes.iter().all(|n| n.scene.as_deref().is_none_or(|i| i != scene && self.knows_scene(i))))
     }
 
     // Types
@@ -814,7 +842,12 @@ impl<'p> World<'p> {
                 ("Action", parameters) => return function(Type::Void, parameters),
                 ("Func", [parameters @ .., gives]) => return function(gives.clone(), parameters),
                 ("Func", []) => return Err("write what it gives back: Func<int>".into()),
-                ("List" | "Array", [_]) => return Err(format!("write {}[]", span.text(&self.project.sources[place.file].text).trim_end_matches('>').split('<').nth(1).unwrap_or(""))),
+                ("List" | "Array", [_]) => {
+                    return Err(format!(
+                        "write {}[]",
+                        span.text(&self.project.sources[place.file].text).trim_end_matches('>').split('<').nth(1).unwrap_or("")
+                    ));
+                }
                 _ if count > 0 => return Err(format!("{name} takes no types")),
                 _ => {}
             }
@@ -841,12 +874,12 @@ impl<'p> World<'p> {
             });
         }
         let last = &path[path.len() - 1].text;
-        if path.len() > 1 {
-            if let Some(class) = self.class_named(last, place.file) {
-                let namespace: Vec<&str> = path[..path.len() - 1].iter().map(|n| n.text.as_str()).collect();
-                if self.namespace(class) == Some(namespace.join(".").as_str()) {
-                    return Ok(Type::Class(class));
-                }
+        if path.len() > 1
+            && let Some(class) = self.class_named(last, place.file)
+        {
+            let namespace: Vec<&str> = path[..path.len() - 1].iter().map(|n| n.text.as_str()).collect();
+            if self.namespace(class) == Some(namespace.join(".").as_str()) {
+                return Ok(Type::Class(class));
             }
         }
         if name.is_empty() {
@@ -859,7 +892,11 @@ impl<'p> World<'p> {
 
     /// A type by one name, as seen from a place.
     pub fn type_named(&self, name: &str, place: Place) -> Option<Type> {
-        let using = self.project.sources.get(place.file).and_then(|s| s.parsed.file.usings.iter().find(|u| u.name.text == name && u.file.is_some()));
+        let using = self
+            .project
+            .sources
+            .get(place.file)
+            .and_then(|s| s.parsed.file.usings.iter().find(|u| u.name.text == name && u.file.is_some()));
         if let Some(file) = using.and_then(|u| u.file.as_ref()) {
             return Some(self.by_path.get(&file.text).map_or(Type::Unknown, |c| Type::Class(*c)));
         }

@@ -174,7 +174,7 @@ impl Checker<'_, '_> {
         // What follows says what was meant: a call needs a function.
         let after = &self.world.project.sources[self.file].text[value.span.end as usize..];
         let what = if after.starts_with('(') { "function" } else { "field" };
-        let habit = self.world.godot.callback(self.world.parent_godot_class(class).unwrap_or(class), &name.text).is_some();
+        let habit = self.world.parent_godot_class(class).is_some_and(|g| self.world.godot.callback(g, &name.text).is_some());
         let hint = if habit { ": Godot calls that one itself" } else { "" };
         self.error(name.span, format!("{} has no {what} \"{}\"{hint}", self.world.class_name(class), name.text));
     }
@@ -320,11 +320,11 @@ impl Checker<'_, '_> {
                 continue;
             };
             let node = Type::Class(node);
-            if let Some(wanted) = &wanted {
-                if self.fit(&node, wanted) != Fit::Yes {
-                    self.error(span, format!("{sign}{path} is {}, not {} ({short})", self.world.a(&node), self.world.a(wanted)));
-                    return finish(wanted.clone());
-                }
+            if let Some(wanted) = &wanted
+                && self.fit(&node, wanted) != Fit::Yes
+            {
+                self.error(span, format!("{sign}{path} is {}, not {} ({short})", self.world.a(&node), self.world.a(wanted)));
+                return finish(wanted.clone());
             }
             found = Some(match found {
                 Some(before) => self.shared(&before, &node).unwrap_or(node),
@@ -386,11 +386,11 @@ pub fn resolve_path(from: &str, path: &str) -> Option<String> {
 
 /// Godot's list functions take and give anything: these know what is in the list.
 fn typed_list(signature: &mut Signature, name: &str, item: &Type, list: &Type) {
-    let test = |parameters: Vec<Type>, gives| {
-        Type::Function(Rc::new(Signature { needed: parameters.len(), parameters, gives }))
-    };
+    let test = |parameters: Vec<Type>, gives| Type::Function(Rc::new(Signature { needed: parameters.len(), parameters, gives }));
     match name {
-        "append" | "push_back" | "push_front" | "has" | "erase" | "find" | "rfind" | "count" | "fill" => signature.parameters[0] = item.clone(),
+        "append" | "push_back" | "push_front" | "has" | "erase" | "find" | "rfind" | "count" | "fill" => {
+            signature.parameters[0] = item.clone()
+        }
         "insert" | "set" => signature.parameters[1] = item.clone(),
         "append_array" | "assign" => signature.parameters[0] = list.clone(),
         "get" | "front" | "back" | "pop_back" | "pop_front" | "pop_at" | "min" | "max" => signature.gives = item.clone(),

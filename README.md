@@ -21,7 +21,27 @@ void collect(Player player) {
 }
 ```
 
-**Status:** the spec was approved on 2026-12-22. There is no compiler yet.
+**Status:** the spec was approved on 2026-12-22. The compiler checks whole projects and its games run in Godot, on Linux and on the web. The editor comes next.
+
+## The compiler
+
+```sh
+cargo run -- check <game folder>   # finds mistakes in every script
+cargo run -- build <game folder>   # the same, then compiles the scripts
+cargo test                         # every error and warning in the spec, and half-written code
+tests/games.sh                     # plays the test games in Godot, exported and in a browser
+```
+
+It has no dependencies. A game needs an engine and export templates built with [engine/ember.patch](engine/ember.patch).
+
+| Folder | What it does |
+|---|---|
+| `src/parser` | reads a script, also a half-written one |
+| `src/project` | reads the scenes, settings, GDScript and C# around it |
+| `src/check` | knows every type, finds the mistakes |
+| `src/emit` | writes what Godot runs, into the game's `.godot/ember` |
+| `runtime` | the part of `after`, `state`, `tween`... that runs in the game |
+| `data` | what Godot has, made by `tools/godot_api.py` |
 
 ## The spec
 

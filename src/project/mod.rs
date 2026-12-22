@@ -61,7 +61,8 @@ impl Project {
         let mut project = Project::default();
         for path in paths {
             let short = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
-            let read = || std::fs::read(&path).map(|b| String::from_utf8_lossy(&b).into_owned()).map_err(|e| format!("can't read {short}: {e}"));
+            let read =
+                || std::fs::read(&path).map(|b| String::from_utf8_lossy(&b).into_owned()).map_err(|e| format!("can't read {short}: {e}"));
             let text = if wants_text(&short) { read()? } else { String::new() };
             project.add(&short, text);
         }

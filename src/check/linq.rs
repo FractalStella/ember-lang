@@ -8,8 +8,24 @@ use crate::types::{Signature, Type};
 use std::rc::Rc;
 
 pub const NAMES: &[&str] = &[
-    "where", "select", "order_by", "order_by_descending", "first", "first_or_null", "any", "all", "count", "sum", "min_by", "max_by", "take",
-    "skip", "distinct", "group_by", "to_dictionary", "of_type",
+    "where",
+    "select",
+    "order_by",
+    "order_by_descending",
+    "first",
+    "first_or_null",
+    "any",
+    "all",
+    "count",
+    "sum",
+    "min_by",
+    "max_by",
+    "take",
+    "skip",
+    "distinct",
+    "group_by",
+    "to_dictionary",
+    "of_type",
 ];
 
 impl Checker<'_, '_> {

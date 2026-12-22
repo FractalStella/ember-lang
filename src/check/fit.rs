@@ -109,7 +109,9 @@ impl Checker<'_, '_> {
         let world = self.world;
         let message = match self.fit(from, to) {
             Fit::Yes => return,
-            Fit::Null if *from == Type::Null => format!("{} can't be null: only {} can", if what.is_empty() { "this" } else { what }, world.a(&to.clone().nullable())),
+            Fit::Null if *from == Type::Null => {
+                format!("{} can't be null: only {} can", if what.is_empty() { "this" } else { what }, world.a(&to.clone().nullable()))
+            }
             Fit::Null => format!("{} can be null", self.short_text(value)),
             Fit::Maybe => format!("this may not be {}", world.a(&to.solid())),
             Fit::Anything if what.is_empty() => format!("this must be {}, but {} could be anything", world.a(to), self.short_text(value)),

@@ -47,8 +47,12 @@ impl Checker<'_, '_> {
         }
         // Used when the file names a class of that namespace.
         let source = &self.world.project.sources[self.file];
-        let of_it: HashSet<&str> =
-            self.world.scripts().filter(|(id, _)| self.world.namespace(*id) == Some(&using.name.text)).map(|(_, c)| c.name.as_str()).collect();
+        let of_it: HashSet<&str> = self
+            .world
+            .scripts()
+            .filter(|(id, _)| self.world.namespace(*id) == Some(&using.name.text))
+            .map(|(_, c)| c.name.as_str())
+            .collect();
         let words = crate::lexer::lex_part(&source.text, Span::new(using.span.end as usize, source.text.len()));
         let used = words.tokens.iter().any(|t| matches!(&t.kind, crate::lexer::Kind::Word(w) if of_it.contains(w.as_str())));
         if !used {
@@ -147,7 +151,8 @@ impl Checker<'_, '_> {
         }
         self.note().locals.insert(field.id, Local { name: name.text.clone(), ty: ty.clone(), is_shared: false });
         let is_computed = field.get.is_some() && field.set.is_none();
-        let running = || Running { name: name.text.clone(), is_static: m.is_static || m.is_const, limit: Limit::Field, ..Running::default() };
+        let running =
+            || Running { name: name.text.clone(), is_static: m.is_static || m.is_const, limit: Limit::Field, ..Running::default() };
         match &field.value {
             Some(value) => {
                 if m.is_late {
@@ -287,7 +292,9 @@ impl Checker<'_, '_> {
                         Some(Use::Special(name)) => *name == "preload",
                         _ => true,
                     },
-                    ValueKind::New { .. } | ValueKind::Lambda { .. } | ValueKind::Node { .. } | ValueKind::This | ValueKind::Await(_) => false,
+                    ValueKind::New { .. } | ValueKind::Lambda { .. } | ValueKind::Node { .. } | ValueKind::This | ValueKind::Await(_) => {
+                        false
+                    }
                     _ => true,
                 };
             }
@@ -385,10 +392,8 @@ impl Checker<'_, '_> {
         let is_node = self.is_node();
         let parent = world.parent(class);
         let godot = world.parent_godot_class(class);
-        if in_state && matches!(name.text.as_str(), "enter" | "exit") {
-            if info.gives != Type::Void || !info.parameters.is_empty() {
-                self.error(name.span, format!("{0} looks like this: void {0}()", name.text));
-            }
+        if in_state && matches!(name.text.as_str(), "enter" | "exit") && (info.gives != Type::Void || !info.parameters.is_empty()) {
+            self.error(name.span, format!("{0} looks like this: void {0}()", name.text));
         }
         if name.text == "ready" && in_state {
             return self.error(name.span, "ready can't be in a state: use enter");
@@ -403,7 +408,9 @@ impl Checker<'_, '_> {
             let found = world.state(class, &state).into_iter().filter(|(c, _)| *c != class).find_map(|(_, s)| s.members.get(&name.text));
             found.cloned()
         } else {
-            parent.and_then(|p| world.member(p, &name.text)).filter(|b| world.script(b.owner.unwrap_or(class)).is_some_and(|c| !c.is_interface) || info.callback.is_none())
+            parent
+                .and_then(|p| world.member(p, &name.text))
+                .filter(|b| world.script(b.owner.unwrap_or(class)).is_some_and(|c| !c.is_interface) || info.callback.is_none())
         };
         let from_interface = before.as_ref().and_then(|b| b.owner).and_then(|o| world.script(o)).is_some_and(|c| c.is_interface);
         match before.filter(|_| !from_interface) {
@@ -471,9 +478,12 @@ impl Checker<'_, '_> {
 
     fn same_shape(&mut self, name: &Name, info: &world::Function, base: &world::Function, owner: &str) {
         let same = info.parameters.len() >= base.parameters.len() || info.callback.is_some();
-        let same = same && info.parameters.iter().zip(base.parameters.iter()).all(|(a, b)| a.ty == b.ty || a.ty.is_unknown() || b.ty == Type::Variant);
+        let same = same
+            && info.parameters.iter().zip(base.parameters.iter()).all(|(a, b)| a.ty == b.ty || a.ty.is_unknown() || b.ty == Type::Variant);
         let extra = info.parameters.iter().skip(base.parameters.len()).all(|p| p.optional || info.callback.is_some());
-        let gives = info.gives == base.gives || base.gives == Type::Variant || self.fit(&info.gives, &base.gives) == Fit::Yes && info.gives.class().is_some();
+        let gives = info.gives == base.gives
+            || base.gives == Type::Variant
+            || self.fit(&info.gives, &base.gives) == Fit::Yes && info.gives.class().is_some();
         if !(same && extra && gives) {
             let shown: Vec<String> = base.parameters.iter().map(|p| format!("{} {}", self.world.type_name(&p.ty), p.name)).collect();
             let gives = if base.gives == Type::Void { "void".to_string() } else { self.world.type_name(&base.gives) };
@@ -499,7 +509,8 @@ impl Checker<'_, '_> {
 
     fn constructor(&mut self, class: ClassId, function: &Function, base: Option<&[Argument]>) {
         let Some(info) = self.world.script(class).and_then(|c| c.constructor.clone()) else { return };
-        let types: Vec<(Id, Name, Type)> = function.parameters.iter().zip(info.iter()).map(|(p, i)| (p.id, p.name.clone(), i.ty.clone())).collect();
+        let types: Vec<(Id, Name, Type)> =
+            function.parameters.iter().zip(info.iter()).map(|(p, i)| (p.id, p.name.clone(), i.ty.clone())).collect();
         self.default_values(&function.parameters, &types);
         let Some(body) = &function.body else { return };
         let parent = self.world.parent(class);
@@ -508,14 +519,16 @@ impl Checker<'_, '_> {
         if base.is_none() && wanted.as_ref().is_some_and(|w| w.iter().any(|p| !p.optional)) {
             self.error(function.name.span, format!("{parent_name} needs values: add : base(...)"));
         }
-        let running = Running { name: function.name.text.clone(), limit: Limit::Constructor, changed: changed_in(body), ..Running::default() };
+        let running =
+            Running { name: function.name.text.clone(), limit: Limit::Constructor, changed: changed_in(body), ..Running::default() };
         self.run(running, |c| {
             for (id, name, ty) in &types {
                 c.declare(name, *id, ty.clone());
             }
             if let Some(arguments) = base {
                 // Only its values are looked at: the call itself has no value to hang notes on.
-                let call = Value { id: function.parameters.first().map_or(0, |p| p.id), kind: ValueKind::Missing, span: function.name.span };
+                let call =
+                    Value { id: function.parameters.first().map_or(0, |p| p.id), kind: ValueKind::Missing, span: function.name.span };
                 let kept = c.note().arguments.remove(&call.id);
                 c.arguments(&call, &parent_name, &wanted.unwrap_or_else(|| [].into()), false, arguments);
                 c.note().arguments.remove(&call.id);
@@ -579,7 +592,11 @@ impl Checker<'_, '_> {
         }
         let owner = owner.map_or("", |o| self.world.class_name(o)).to_string();
         if shared.only_in_states {
-            let missing = self.world.state_names(class).into_iter().find(|s| !self.world.state(class, s).iter().any(|(_, s)| s.members.contains_key(&name.text)));
+            let missing = self
+                .world
+                .state_names(class)
+                .into_iter()
+                .find(|s| !self.world.state(class, s).iter().any(|(_, s)| s.members.contains_key(&name.text)));
             if let (Some(missing), true) = (missing, own.gives != Type::Void) {
                 self.error(name.span, format!("{} gives a value, so {missing} or {owner} needs it too", name.text));
             }
@@ -659,7 +676,14 @@ impl Checker<'_, '_> {
             }
             _ if self.world.is_open(holder) => None,
             _ => {
-                self.error(name.span, format!("{} has no signal \"{}\"", self.world.class_name(holder), name.text));
+                let owner = match &source.kind {
+                    ValueKind::Member { target, .. } => match &target.kind {
+                        ValueKind::Node { path, .. } => path.rsplit('/').next().unwrap_or(path),
+                        _ => self.world.class_name(holder),
+                    },
+                    _ => self.world.class_name(holder),
+                };
+                self.error(name.span, format!("{owner} has no signal \"{}\"", name.text));
                 None
             }
         }

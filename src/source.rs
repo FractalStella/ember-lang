@@ -76,7 +76,9 @@ impl Problem {
 /// The known word closest to a mistyped one, when it is close enough to be what was meant.
 pub fn closest<'a>(word: &str, known: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
     let limit = (word.chars().count() / 3).clamp(1, 3);
-    known.into_iter().map(|k| (distance(word, k, limit), k)).filter(|(d, _)| *d <= limit && *d > 0).min().map(|(_, k)| k)
+    // People rarely get the first letter wrong: with another one, only a single mistake counts.
+    let limit_for = |k: &str| if k.chars().next() == word.chars().next() { limit } else { 1 };
+    known.into_iter().map(|k| (distance(word, k, limit), k)).filter(|(d, k)| *d <= limit_for(k) && *d > 0).min().map(|(_, k)| k)
 }
 
 /// How many letters to add, remove, change or swap. Gives `limit + 1` when it is more than the limit.

@@ -89,8 +89,14 @@ pub enum MemberKind {
     Field(Field),
     Function(Function),
     /// `Item(string name) : base(name) { }`
-    Constructor { function: Function, base: Option<Vec<Argument>> },
-    Signal { name: Name, parameters: Vec<Parameter> },
+    Constructor {
+        function: Function,
+        base: Option<Vec<Argument>>,
+    },
+    Signal {
+        name: Name,
+        parameters: Vec<Parameter>,
+    },
     Enum(Enum),
     State(State),
     When(When),
@@ -202,24 +208,54 @@ pub struct Statement {
 pub enum StatementKind {
     Block(Block),
     Variable(Box<Variable>),
-    If { condition: Value, then: Box<Statement>, otherwise: Option<Box<Statement>> },
-    While { condition: Value, body: Box<Statement> },
-    For { variables: Vec<Parameter>, list: Value, body: Box<Statement> },
-    Switch { value: Value, arms: Vec<Arm> },
+    If {
+        condition: Value,
+        then: Box<Statement>,
+        otherwise: Option<Box<Statement>>,
+    },
+    While {
+        condition: Value,
+        body: Box<Statement>,
+    },
+    For {
+        variables: Vec<Parameter>,
+        list: Value,
+        body: Box<Statement>,
+    },
+    Switch {
+        value: Value,
+        arms: Vec<Arm>,
+    },
     Return(Option<Value>),
     /// `return burn();` in a `void` function, when what follows isn't just a value
     ReturnAfter(Box<Statement>),
     Break,
     Continue,
     Go(Name),
-    After { time: Value, body: Box<Statement> },
-    Every { time: Value, body: Box<Statement> },
+    After {
+        time: Value,
+        body: Box<Statement>,
+    },
+    Every {
+        time: Value,
+        body: Box<Statement>,
+    },
     Tween(Box<Tween>),
-    Cooldown { time: Value, otherwise: Option<Box<Statement>> },
+    Cooldown {
+        time: Value,
+        otherwise: Option<Box<Statement>>,
+    },
     Check(Value),
-    Assign { target: Value, operator: Option<Operator>, value: Value },
+    Assign {
+        target: Value,
+        operator: Option<Operator>,
+        value: Value,
+    },
     /// `x++` and `x--`
-    Step { target: Value, up: bool },
+    Step {
+        target: Value,
+        up: bool,
+    },
     Value(Value),
     /// Half-written code
     Missing,
@@ -274,26 +310,74 @@ pub enum ValueKind {
     Base,
     Name(String),
     /// `$HUD/Timer`, or `%Start` when `unique`
-    Node { path: String, unique: bool },
+    Node {
+        path: String,
+        unique: bool,
+    },
     /// `safe` for `?.`
-    Member { target: Box<Value>, name: Name, safe: bool },
-    Call { function: Box<Value>, arguments: Vec<Argument> },
-    Index { target: Box<Value>, index: Box<Value> },
-    Prefix { operator: Operator, value: Box<Value> },
-    Binary { operator: Operator, left: Box<Value>, right: Box<Value> },
-    In { not: bool, item: Box<Value>, list: Box<Value> },
-    Is { value: Box<Value>, not: bool, ty: TypeRef },
-    As { value: Box<Value>, ty: TypeRef },
-    Choice { condition: Box<Value>, yes: Box<Value>, no: Box<Value> },
-    Fallback { value: Box<Value>, otherwise: Box<Value> },
+    Member {
+        target: Box<Value>,
+        name: Name,
+        safe: bool,
+    },
+    Call {
+        function: Box<Value>,
+        arguments: Vec<Argument>,
+    },
+    Index {
+        target: Box<Value>,
+        index: Box<Value>,
+    },
+    Prefix {
+        operator: Operator,
+        value: Box<Value>,
+    },
+    Binary {
+        operator: Operator,
+        left: Box<Value>,
+        right: Box<Value>,
+    },
+    In {
+        not: bool,
+        item: Box<Value>,
+        list: Box<Value>,
+    },
+    Is {
+        value: Box<Value>,
+        not: bool,
+        ty: TypeRef,
+    },
+    As {
+        value: Box<Value>,
+        ty: TypeRef,
+    },
+    Choice {
+        condition: Box<Value>,
+        yes: Box<Value>,
+        no: Box<Value>,
+    },
+    Fallback {
+        value: Box<Value>,
+        otherwise: Box<Value>,
+    },
     Await(Box<Value>),
     AwaitTween(Box<Tween>),
     List(Vec<Value>),
     Dictionary(Vec<(Value, Value)>),
-    New { ty: TypeRef, arguments: Vec<Argument>, fields: Vec<(Name, Value)> },
-    Lambda { parameters: Vec<(Id, Name)>, body: Box<Body> },
+    New {
+        ty: TypeRef,
+        arguments: Vec<Argument>,
+        fields: Vec<(Name, Value)>,
+    },
+    Lambda {
+        parameters: Vec<(Id, Name)>,
+        body: Box<Body>,
+    },
     /// Arms with no patterns are the `default`.
-    Switch { value: Box<Value>, arms: Vec<(Vec<Value>, Value)> },
+    Switch {
+        value: Box<Value>,
+        arms: Vec<(Vec<Value>, Value)>,
+    },
     /// `(value)`: kept, because it changes how `5 / 2` in `int(5 / 2)` and `every (x)` are read
     Group(Box<Value>),
     /// Half-written code

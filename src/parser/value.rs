@@ -443,6 +443,11 @@ impl Parser<'_> {
         out
     }
 
+    /// `int damage` where only a name belongs, as C# allows it.
+    fn at_typed_name(&self) -> bool {
+        self.word_at(0).is_some() && self.name_at(1)
+    }
+
     /// `x => ...` or `(a, b) => ...`
     fn lambda(&mut self) -> Option<Value> {
         let start = self.here();
@@ -455,7 +460,12 @@ impl Parser<'_> {
                 names.push(p.name("a parameter"));
             } else {
                 p.next();
-                while p.name_at(0) {
+                while p.name_at(0) || p.at_typed_name() {
+                    if p.at_typed_name() {
+                        let span = p.token(0).span;
+                        p.next();
+                        p.error(span, format!("the type is known already: write only {}", p.word_at(0).unwrap_or("the name")));
+                    }
                     names.push(p.name("a parameter"));
                     if !p.eat(",") {
                         break;

@@ -338,7 +338,8 @@ impl Maker<'_, '_> {
         let mut code = match &list.inner().kind {
             // The numbers one by one: no list needed.
             ValueKind::Call { function, arguments } if matches!(self.notes.uses.get(&function.id), Some(Use::Special("range"))) => {
-                let codes: Vec<String> = self.in_order(&arguments.iter().map(|a| &a.value).collect::<Vec<_>>()).into_iter().map(|c| c.text).collect();
+                let codes: Vec<String> =
+                    self.in_order(&arguments.iter().map(|a| &a.value).collect::<Vec<_>>()).into_iter().map(|c| c.text).collect();
                 unstable(format!("range({})", codes.join(", ")))
             }
             _ => self.value(list),

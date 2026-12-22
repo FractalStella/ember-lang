@@ -119,7 +119,8 @@ impl Checker<'_, '_> {
                 _ => None,
             },
             ValueKind::Member { target, name, safe: false } => {
-                matches!(self.note().uses.get(&value.id)?, Use::Member { member, .. } if matches!(member.kind, MemberKind::Field(_))).then_some(())?;
+                matches!(self.note().uses.get(&value.id)?, Use::Member { member, .. } if matches!(member.kind, MemberKind::Field(_)))
+                    .then_some(())?;
                 Some(format!("{}.{}", self.path(target)?, name.text))
             }
             _ => None,
@@ -495,20 +496,20 @@ impl Checker<'_, '_> {
 
     /// Gives what the small function gives back.
     fn lambda_body(&mut self, body: &Body, wanted: Option<&Type>) -> Type {
-        if let Body::Line(line) = body {
-            if let StatementKind::Value(value) = &line.kind {
-                return match wanted {
-                    Some(Type::Void) => {
-                        self.statement(line);
-                        Type::Void
-                    }
-                    Some(wanted) => {
-                        self.give(value, wanted, "");
-                        wanted.clone()
-                    }
-                    None => self.value(value, None),
-                };
-            }
+        if let Body::Line(line) = body
+            && let StatementKind::Value(value) = &line.kind
+        {
+            return match wanted {
+                Some(Type::Void) => {
+                    self.statement(line);
+                    Type::Void
+                }
+                Some(wanted) => {
+                    self.give(value, wanted, "");
+                    wanted.clone()
+                }
+                None => self.value(value, None),
+            };
         }
         self.body(body);
         if let (Some(wanted), false) = (wanted.filter(|w| **w != Type::Void), self.flow.ended) {
@@ -572,7 +573,10 @@ impl Checker<'_, '_> {
             let e = self.world.enumeration(id);
             let missing: Vec<String> = e.values.iter().filter(|v| !covered.contains(v)).map(|v| format!("{}.{v}", e.name)).collect();
             if !missing.is_empty() {
-                self.error(Span { end: span.start + "switch".len() as u32, ..span }, format!("switch doesn't cover {}", missing.join(", ")));
+                self.error(
+                    Span { end: span.start + "switch".len() as u32, ..span },
+                    format!("switch doesn't cover {}", missing.join(", ")),
+                );
             }
         } else if *subject == Type::Bool && covered.len() == 2 {
         } else if gives_value && !subject.is_unknown() {

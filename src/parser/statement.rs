@@ -47,7 +47,8 @@ impl Parser<'_> {
     fn starts_member(&self) -> bool {
         let token = self.token(0);
         let edge = token.first && (token.span.start == 0 || self.source.as_bytes()[token.span.start as usize - 1] == b'\n');
-        let words = ["void", "private", "protected", "static", "override", "late", "readonly", "signal", "enum", "class", "interface", "abstract"];
+        let words =
+            ["void", "private", "protected", "static", "override", "late", "readonly", "signal", "enum", "class", "interface", "abstract"];
         edge && (self.word_at(0).is_some_and(|w| words.contains(&w) || (w == "state" && self.sign_at(2, "{"))) || self.is_sign("["))
     }
 
@@ -180,10 +181,10 @@ impl Parser<'_> {
     /// One action without a block and without its `;`, as after `=>`.
     pub(super) fn one_line(&mut self) -> Statement {
         let start = self.here();
-        if self.is_game_word() {
-            if let Some(statement) = self.game_statement() {
-                return statement;
-            }
+        if self.is_game_word()
+            && let Some(statement) = self.game_statement()
+        {
+            return statement;
         }
         match self.word_at(0).unwrap_or_default() {
             "return" => {

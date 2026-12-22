@@ -50,7 +50,11 @@ impl Checker<'_, '_> {
                 self.check_can_be(inner, &from, &to, ty.span);
                 let (mut yes, no) = (self.flow.clone(), self.flow.clone());
                 // A check never makes a type less exact: `boss is Enemy` keeps the Boss.
-                let better = if self.fit(&from.solid(), &to) == Fit::Yes && from != Type::Variant { from.solid() } else { to };
+                let is_already = self.fit(&from.solid(), &to) == Fit::Yes && !matches!(from, Type::Variant | Type::Unknown);
+                if is_already && !from.is_nullable() {
+                    self.warn(inner.span, "always_true", format!("{} already is {}", self.short_text(inner), self.world.a(&to)));
+                }
+                let better = if is_already { from.solid() } else { to };
                 self.learn(&mut yes, inner, better);
                 if *not { (no, yes) } else { (yes, no) }
             }
@@ -193,7 +197,8 @@ impl Checker<'_, '_> {
                 _ => return None,
             },
             (Type::List(x), Type::List(y), Add) => {
-                return (self.fit(y, x) == Fit::Yes || self.fit(x, y) == Fit::Yes).then(|| if self.fit(y, x) == Fit::Yes { a.clone() } else { b.clone() });
+                return (self.fit(y, x) == Fit::Yes || self.fit(x, y) == Fit::Yes)
+                    .then(|| if self.fit(y, x) == Fit::Yes { a.clone() } else { b.clone() });
             }
             (Type::Text, _, Remainder) => return None,
             _ => {}
@@ -209,7 +214,8 @@ impl Checker<'_, '_> {
         let fits = |exact: bool| {
             operations.iter().find(|o| {
                 let right = o.right.as_ref();
-                o.sign == operator.text() && right.is_some_and(|r| if exact { *r == b } else { *r != Type::Variant && self.fit(&b, r) == Fit::Yes })
+                o.sign == operator.text()
+                    && right.is_some_and(|r| if exact { *r == b } else { *r != Type::Variant && self.fit(&b, r) == Fit::Yes })
             })
         };
         fits(true).or_else(|| fits(false)).map(|o| o.gives.clone())

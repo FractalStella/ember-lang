@@ -70,10 +70,10 @@ impl Maker<'_, '_> {
                 Some(Use::Member { member, state }) => self.member_name(member, state.as_deref()),
                 _ => super::names::word(&name.text),
             };
-            if let (Type::Name(ty), "values" | "keys" | "size") = (self.ty(target.id).clone(), name.text.as_str()) {
-                if let Type::Enum(id) = *ty {
-                    return self.enum_call(id, &name.text);
-                }
+            if let (Type::Name(ty), "values" | "keys" | "size") = (self.ty(target.id).clone(), name.text.as_str())
+                && let Type::Enum(id) = *ty
+            {
+                return self.enum_call(id, &name.text);
             }
             let object = self.object(target);
             (Code { text: format!("{}.{text}", object.text), is_stable: object.is_stable }, None)
@@ -92,7 +92,9 @@ impl Maker<'_, '_> {
         }
         let code = format!("{}({arguments})", callee.text);
         // Godot's own list of keys has no type.
-        if let (Type::Dictionary(_), "keys" | "values", Type::List(item)) = (self.ty(target.id).solid(), name.text.as_str(), self.ty(value.id).clone()) {
+        if let (Type::Dictionary(_), "keys" | "values", Type::List(item)) =
+            (self.ty(target.id).solid(), name.text.as_str(), self.ty(value.id).clone())
+        {
             return unstable(self.typed_list(&code, &item));
         }
         unstable(code)
@@ -232,7 +234,8 @@ impl Maker<'_, '_> {
             "next_frame" => stable("Engine.get_main_loop().process_frame"),
             "next_physics_frame" => stable("Engine.get_main_loop().physics_frame"),
             _ => {
-                let codes: Vec<String> = self.in_order(&arguments.iter().map(|a| &a.value).collect::<Vec<_>>()).into_iter().map(|c| c.text).collect();
+                let codes: Vec<String> =
+                    self.in_order(&arguments.iter().map(|a| &a.value).collect::<Vec<_>>()).into_iter().map(|c| c.text).collect();
                 let code = format!("{name}({})", codes.join(", "));
                 unstable(if name == "range" { self.typed_list(&code, &Type::Int) } else { code })
             }

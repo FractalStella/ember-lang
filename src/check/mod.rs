@@ -70,6 +70,7 @@ pub fn check<'p>(project: &'p Project, godot: &'p Godot) -> Checked<'p> {
         is_statement: None,
         awaited: None,
         inside_int: false,
+        loaded_scenes: Vec::new(),
     };
     for file in 0..project.sources.len() {
         checker.check_file(file);
@@ -81,10 +82,10 @@ pub fn check<'p>(project: &'p Project, godot: &'p Godot) -> Checked<'p> {
     for (source, list) in project.sources.iter().zip(&mut problems.files) {
         list.retain(|p| !is_silenced(source, p, project));
         for problem in list.iter_mut() {
-            if let Level::Warning(name) = problem.level {
-                if project.settings.warnings.get(name).is_some_and(|w| w == "error") {
-                    problem.level = Level::Error;
-                }
+            if let Level::Warning(name) = problem.level
+                && project.settings.warnings.get(name).is_some_and(|w| w == "error")
+            {
+                problem.level = Level::Error;
             }
         }
         list.sort_by_key(|p| p.span.start);
@@ -184,6 +185,8 @@ struct Checker<'w, 'p> {
     awaited: Option<Id>,
     /// Directly inside `int(...)`: losing the half is on purpose.
     inside_int: bool,
+    /// Each `load("res://....tscn")`: the scene, and the file and place of the code.
+    loaded_scenes: Vec<(String, usize, Span)>,
 }
 
 impl<'w, 'p> Checker<'w, 'p> {
@@ -273,10 +276,11 @@ impl<'w, 'p> Checker<'w, 'p> {
         let scope = self.scopes.pop().expect("pushed above");
         let mut unused: Vec<(Span, String)> = Vec::new();
         for (name, variable) in scope {
-            if variable.is_captured && variable.is_changed {
-                if let Some(local) = self.note().locals.get_mut(&variable.id) {
-                    local.is_shared = true;
-                }
+            if variable.is_captured
+                && variable.is_changed
+                && let Some(local) = self.note().locals.get_mut(&variable.id)
+            {
+                local.is_shared = true;
             }
             if !variable.is_used && !variable.may_be_unused {
                 unused.push((variable.span, name));
@@ -293,8 +297,13 @@ impl<'w, 'p> Checker<'w, 'p> {
     fn later<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
         let before = self.flow.clone();
         // What was checked still holds for variables that never change, but any field can be different by then.
-        let locals: HashSet<String> =
-            self.scopes.iter().flat_map(|s| s.values()).filter(|v| !self.function.changed.contains(self.text(v.span))).map(|v| v.id.to_string()).collect();
+        let locals: HashSet<String> = self
+            .scopes
+            .iter()
+            .flat_map(|s| s.values())
+            .filter(|v| !self.function.changed.contains(self.text(v.span)))
+            .map(|v| v.id.to_string())
+            .collect();
         self.flow.facts.retain(|path, _| locals.contains(path.as_str()));
         self.flow.destroyed.clear();
         self.flow.ended = false;

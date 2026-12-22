@@ -273,7 +273,13 @@ impl Maker<'_, '_> {
     }
 
     /// One of two values. Only the one that is needed is worked out.
-    pub(super) fn either(&mut self, condition: &str, ty: Type, yes: impl FnOnce(&mut Self) -> Code, no: impl FnOnce(&mut Self) -> Code) -> Code {
+    pub(super) fn either(
+        &mut self,
+        condition: &str,
+        ty: Type,
+        yes: impl FnOnce(&mut Self) -> Code,
+        no: impl FnOnce(&mut Self) -> Code,
+    ) -> Code {
         let safe = self.safe.clone();
         let (yes, yes_lines) = self.apart(yes);
         self.safe.clone_from(&safe);
@@ -415,7 +421,8 @@ impl Maker<'_, '_> {
     // Texts
 
     fn filled(&mut self, pieces: &[FilledPiece]) -> Code {
-        let values: Vec<&Value> = pieces.iter().filter_map(|p| if let FilledPiece::Value { value, .. } = p { Some(value) } else { None }).collect();
+        let values: Vec<&Value> =
+            pieces.iter().filter_map(|p| if let FilledPiece::Value { value, .. } = p { Some(value) } else { None }).collect();
         let mut codes = self.in_order(&values).into_iter();
         let mut out = Vec::new();
         for piece in pieces {
@@ -488,8 +495,23 @@ impl Maker<'_, '_> {
     /// Whether GDScript has a function of its own with this name, which it would call instead.
     pub(super) fn is_taken(&self, name: &str) -> bool {
         const MORE: &[&str] = &[
-            "Color8", "assert", "char", "convert", "dict_to_inst", "get_stack", "inst_to_dict", "is_instance_of", "len", "load", "ord", "preload",
-            "print_debug", "print_stack", "range", "str", "type_exists",
+            "Color8",
+            "assert",
+            "char",
+            "convert",
+            "dict_to_inst",
+            "get_stack",
+            "inst_to_dict",
+            "is_instance_of",
+            "len",
+            "load",
+            "ord",
+            "preload",
+            "print_debug",
+            "print_stack",
+            "range",
+            "str",
+            "type_exists",
         ];
         MORE.contains(&name) || self.world.godot.globals.contains_key(name)
     }
@@ -525,10 +547,10 @@ impl Maker<'_, '_> {
             };
             return stable(self.state_number(class.unwrap_or(self.class), state));
         }
-        if let Some(Use::Member { member, .. }) = &used {
-            if let MemberKind::Enum(id) = &member.kind {
-                return stable(self.enum_ref(*id));
-            }
+        if let Some(Use::Member { member, .. }) = &used
+            && let MemberKind::Enum(id) = &member.kind
+        {
+            return stable(self.enum_ref(*id));
         }
         let text = match &used {
             Some(Use::Member { member, state }) => self.member_name(member, state.as_deref()),
@@ -541,7 +563,10 @@ impl Maker<'_, '_> {
         }
         let is_type = matches!(self.ty(target.id), Type::Name(_));
         let object = self.object(target);
-        Code { text: format!("{}.{text}", object.text), is_stable: is_type && !matches!(used, Some(Use::Member { member, .. }) if matches!(member.kind, MemberKind::Field(_))) }
+        Code {
+            text: format!("{}.{text}", object.text),
+            is_stable: is_type && !matches!(used, Some(Use::Member { member, .. }) if matches!(member.kind, MemberKind::Field(_))),
+        }
     }
 
     // Waiting

@@ -32,10 +32,17 @@ impl Maker<'_, '_> {
         self.push(format!("if not ({good}):"));
         let leaving = self.leaving();
         self.deeper(|m| {
-            let runtime = m.runtime();
-            m.push(format!("{runtime}.stopped({})", gdc::quoted(message)));
+            m.push_mistake(message);
             m.push(leaving);
         });
+    }
+
+    /// Says what went wrong. With the place: an exported game only knows that itself with a setting most games leave off.
+    pub(super) fn push_mistake(&mut self, message: &str) {
+        let runtime = self.runtime();
+        let path = self.world.project.sources[self.file].path.trim_start_matches("res://");
+        let message = gdc::quoted(&format!("{path}:{} {message}", self.line));
+        self.push(format!("{runtime}.stopped({message})"));
     }
 
     /// Before using what is in an object.

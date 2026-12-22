@@ -136,7 +136,9 @@ impl<'p> Maker<'_, 'p> {
         for member in &state.members {
             let MemberKind::Function(function) = &member.kind else { continue };
             let class = self.world.script(self.class).and_then(|c| c.states.iter().find(|s| s.name == *name));
-            let Some(Kind::Function(info)) = class.and_then(|s| s.members.get(&function.name.text)).map(|m| m.kind.clone()) else { continue };
+            let Some(Kind::Function(info)) = class.and_then(|s| s.members.get(&function.name.text)).map(|m| m.kind.clone()) else {
+                continue;
+            };
             let called = info.callback.clone().unwrap_or_else(|| function.name.text.clone());
             self.function(&format!("__{name}_{called}"), function, &info, false);
         }
@@ -177,9 +179,12 @@ impl<'p> Maker<'_, 'p> {
         let above = world.parent(id);
         let picked_above = above.is_some_and(|p| self.has_own_version(p, name));
         let written_above = above.and_then(|p| world.member(p, name)).is_some_and(|m| {
-            m.owner.is_some_and(|o| world.script(o).is_some()) && matches!(&m.kind, Kind::Function(f) if !f.is_abstract && !f.only_in_states)
+            m.owner.is_some_and(|o| world.script(o).is_some())
+                && matches!(&m.kind, Kind::Function(f) if !f.is_abstract && !f.only_in_states)
         });
-        let waits = |s: &str| world.state(id, s).iter().any(|(_, s)| matches!(s.members.get(name).map(|m| &m.kind), Some(Kind::Function(f)) if f.waits));
+        let waits = |s: &str| {
+            world.state(id, s).iter().any(|(_, s)| matches!(s.members.get(name).map(|m| &m.kind), Some(Kind::Function(f)) if f.waits))
+        };
         let own_waits = info.waits;
         let is_void = info.gives == Type::Void;
         let both_run = info.callback.is_some() && is_void;
@@ -209,7 +214,9 @@ impl<'p> Maker<'_, 'p> {
                 m.push("pass");
             }
         });
-        let has_own = world.script(id).is_some_and(|c| c.members.get(name).is_some_and(|m| matches!(&m.kind, Kind::Function(f) if !f.only_in_states)));
+        let has_own = world
+            .script(id)
+            .is_some_and(|c| c.members.get(name).is_some_and(|m| matches!(&m.kind, Kind::Function(f) if !f.only_in_states)));
         if picked_above || has_own {
             return;
         }
@@ -231,7 +238,8 @@ impl<'p> Maker<'_, 'p> {
             format!("_{i}: {}{default}", self.type_ref(&p.ty))
         });
         let mut parameters: Vec<String> = own.collect();
-        let info = Info { callback: info.callback.is_some().then(|| called.to_string()), parameters: info.parameters.clone(), ..Info::empty() };
+        let info =
+            Info { callback: info.callback.is_some().then(|| called.to_string()), parameters: info.parameters.clone(), ..Info::empty() };
         parameters.extend(self.left_out(&info));
         let given: Vec<String> = (0..parameters.len()).map(|i| format!("_{i}")).collect();
         (parameters.join(", "), given.join(", "))

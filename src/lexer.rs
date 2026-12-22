@@ -29,7 +29,10 @@ pub enum Kind {
 pub enum Piece {
     Text(String),
     /// Where the value is in the file, and what comes after its `:`.
-    Value { span: Span, format: Option<String> },
+    Value {
+        span: Span,
+        format: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -199,7 +202,7 @@ impl Lexer<'_> {
         let rest = self.rest();
         let signed = usize::from(rest.get(1..).unwrap_or("").starts_with(['+', '-']));
         if rest.starts_with(['e', 'E']) && follows(rest, 1 + signed) {
-            text += &rest[..1 + signed].to_string();
+            text += &rest[..1 + signed];
             self.at += 1 + signed;
             text += &self.take(digit);
             whole = false;
@@ -216,7 +219,11 @@ impl Lexer<'_> {
             "s" => Kind::Seconds(value),
             "deg" => Kind::Degrees(value),
             _ => {
-                let hint = if matches!(unit.as_str(), "f" | "F" | "d") { format!("write {text} without {unit}") } else { "a unit is s or deg".into() };
+                let hint = if matches!(unit.as_str(), "f" | "F" | "d") {
+                    format!("write {text} without {unit}")
+                } else {
+                    "a unit is s or deg".into()
+                };
                 self.problem(start, hint);
                 Kind::Float(value)
             }

@@ -29,18 +29,20 @@ impl Checker<'_, '_> {
         }
         let ty = self.value(function, None);
         let used = self.note().uses.get(&function.id).cloned();
-        if let (Some(Use::Special(name)), ValueKind::Member { target, .. }) = (&used, &function.kind) {
-            if linq::NAMES.contains(name) {
-                let result = self.linq(value, target, name, arguments);
-                if is_statement {
-                    self.warn(value.span, "ignored_value", format!("{name} gives a new list and leaves the old one alone"));
-                }
-                return result;
+        if let (Some(Use::Special(name)), ValueKind::Member { target, .. }) = (&used, &function.kind)
+            && linq::NAMES.contains(name)
+        {
+            let result = self.linq(value, target, name, arguments);
+            if is_statement {
+                self.warn(value.span, "ignored_value", format!("{name} gives a new list and leaves the old one alone"));
             }
+            return result;
         }
         let safe = super::member::chain(function) == Some(true);
         let result = match &ty {
-            Type::Function(signature) => self.call_function(value, function, signature, used.as_ref(), arguments, expected, is_awaited, is_statement),
+            Type::Function(signature) => {
+                self.call_function(value, function, signature, used.as_ref(), arguments, expected, is_awaited, is_statement)
+            }
             Type::Name(inner) => self.make(value, function, inner, arguments),
             Type::Nullable(inner) if matches!(**inner, Type::Function(_)) => {
                 self.error(function.span, format!("{} can be null", self.short_text(function)));
@@ -113,10 +115,12 @@ impl Checker<'_, '_> {
                 MemberKind::Function(f) => Some(f.clone()),
                 _ => None,
             },
-            Some(Use::Global(name)) => self.world.godot.globals.get(name.as_str()).and_then(|m| match world::from_godot(name, None, m).kind {
-                MemberKind::Function(f) => Some(f),
-                _ => None,
-            }),
+            Some(Use::Global(name)) => {
+                self.world.godot.globals.get(name.as_str()).and_then(|m| match world::from_godot(name, None, m).kind {
+                    MemberKind::Function(f) => Some(f),
+                    _ => None,
+                })
+            }
             Some(Use::ValueMember) => target.and_then(|t| self.value_function(&t.clone(), &name)),
             _ => None,
         };
@@ -142,10 +146,10 @@ impl Checker<'_, '_> {
         if is_statement {
             self.check_ignored(value, &name, known.as_deref(), &signature.gives, is_global || matches!(used, Some(Use::ValueMember)));
         }
-        if let (Some(target), "queue_free" | "free") = (target, name.as_str()) {
-            if let Some(path) = self.path(target).filter(|p| p != "this") {
-                self.flow.destroyed.insert(path);
-            }
+        if let (Some(target), "queue_free" | "free") = (target, name.as_str())
+            && let Some(path) = self.path(target).filter(|p| p != "this")
+        {
+            self.flow.destroyed.insert(path);
         }
         self.better_type(value, target, &name, signature, arguments, expected)
     }
@@ -169,7 +173,15 @@ impl Checker<'_, '_> {
     }
 
     /// Where Ember knows more than Godot says.
-    fn better_type(&mut self, value: &Value, target: Option<&Value>, name: &str, signature: &Signature, arguments: &[Argument], expected: Option<&Type>) -> Type {
+    fn better_type(
+        &mut self,
+        value: &Value,
+        target: Option<&Value>,
+        name: &str,
+        signature: &Signature,
+        arguments: &[Argument],
+        expected: Option<&Type>,
+    ) -> Type {
         let gives = signature.gives.clone();
         let Some(target) = target else { return gives };
         let ty = self.note().ty(target.id).solid();
@@ -187,10 +199,11 @@ impl Checker<'_, '_> {
 
     /// The path of a scene, when a value is `load("...")` or a constant made with it.
     fn scene_of(&mut self, value: &Value) -> Option<String> {
-        if let ValueKind::Call { function, arguments } = &value.inner().kind {
-            if let (ValueKind::Name(name), Some(Argument { value: Value { kind: ValueKind::Text(path), .. }, .. })) = (&function.kind, arguments.first()) {
-                return matches!(name.as_str(), "load" | "preload").then(|| path.clone());
-            }
+        if let ValueKind::Call { function, arguments } = &value.inner().kind
+            && let (ValueKind::Name(name), Some(Argument { value: Value { kind: ValueKind::Text(path), .. }, .. })) =
+                (&function.kind, arguments.first())
+        {
+            return matches!(name.as_str(), "load" | "preload").then(|| path.clone());
         }
         let Some(Use::Member { member, .. }) = self.note().uses.get(&value.id).cloned() else { return None };
         if !matches!(member.kind, MemberKind::Constant(_)) {
@@ -287,7 +300,8 @@ impl Checker<'_, '_> {
             }
             self.give(&argument.value, &parameters[place].ty, &parameters[place].name);
         }
-        let missing: Vec<&str> = parameters.iter().zip(&filled).filter(|(p, f)| f.is_none() && !p.optional).map(|(p, _)| &*p.name).collect();
+        let missing: Vec<&str> =
+            parameters.iter().zip(&filled).filter(|(p, f)| f.is_none() && !p.optional).map(|(p, _)| &*p.name).collect();
         if !missing.is_empty() {
             let span = Span { start: value.span.end.saturating_sub(1), end: value.span.end };
             let span = if value.span.text(&self.world.project.sources[self.file].text).contains('\n') { span } else { value.span };
@@ -376,7 +390,8 @@ impl Checker<'_, '_> {
             },
             _ => None,
         };
-        let parameter = |i: usize| own_names.as_ref().and_then(|n| n.get(i)).map_or_else(|| format!("value {}", i + 1), |p| p.name.to_string());
+        let parameter =
+            |i: usize| own_names.as_ref().and_then(|n| n.get(i)).map_or_else(|| format!("value {}", i + 1), |p| p.name.to_string());
         if signature.needed > sent.len() {
             // A small function with too many names was told so already.
             if !matches!(value.kind, ValueKind::Lambda { .. }) {
@@ -386,7 +401,10 @@ impl Checker<'_, '_> {
         }
         for (i, (takes, sends)) in signature.parameters.iter().zip(sent).enumerate() {
             if matches!(self.fit(sends, takes), Fit::No | Fit::Null) {
-                self.error(value.span, format!("{} of {name} is {}, but {signal} sends {}", parameter(i), self.world.a(takes), self.world.a(sends)));
+                self.error(
+                    value.span,
+                    format!("{} of {name} is {}, but {signal} sends {}", parameter(i), self.world.a(takes), self.world.a(sends)),
+                );
                 return;
             }
         }
@@ -397,7 +415,12 @@ impl Checker<'_, '_> {
 
     fn callable_call(&mut self, value: &Value, called: &Signature, name: &str, arguments: &[Argument]) -> Type {
         let parameters: Vec<Parameter> = (called.parameters.iter().enumerate())
-            .map(|(i, ty)| Parameter { name: format!("value {}", i + 1).as_str().into(), ty: ty.clone(), optional: i >= called.needed, default: None })
+            .map(|(i, ty)| Parameter {
+                name: format!("value {}", i + 1).as_str().into(),
+                ty: ty.clone(),
+                optional: i >= called.needed,
+                default: None,
+            })
             .collect();
         if name == "call" {
             self.arguments(value, "this function", &parameters, false, arguments);
@@ -412,7 +435,8 @@ impl Checker<'_, '_> {
         for (argument, parameter) in arguments.iter().zip(&parameters[first..]) {
             self.give(&argument.value, &parameter.ty, &parameter.name);
         }
-        let left = Signature { parameters: called.parameters[..first].to_vec(), needed: called.needed.min(first), gives: called.gives.clone() };
+        let left =
+            Signature { parameters: called.parameters[..first].to_vec(), needed: called.needed.min(first), gives: called.gives.clone() };
         Type::Function(Rc::new(left))
     }
 
@@ -472,10 +496,11 @@ impl Checker<'_, '_> {
                 Type::Text
             }
             Type::Enum(_) => {
-                if let Some(given) = one(self) {
-                    if !matches!(given, Type::Int | Type::Unknown) && given != *ty {
-                        self.error(value.span, format!("{name}(...) takes a number, this is {}", self.world.a(&given)));
-                    }
+                if let Some(given) = one(self)
+                    && !matches!(given, Type::Int | Type::Unknown)
+                    && given != *ty
+                {
+                    self.error(value.span, format!("{name}(...) takes a number, this is {}", self.world.a(&given)));
                 }
                 ty.clone()
             }
@@ -490,7 +515,9 @@ impl Checker<'_, '_> {
     fn construct(&mut self, value: &Value, name: &'static str, arguments: &[Argument]) -> Type {
         let constructors = &self.world.godot.values[name].constructors;
         let types: Vec<Type> = arguments.iter().map(|a| self.value(&a.value, None)).collect();
-        let fitting = |c: &Self| constructors.iter().find(|p| p.len() == types.len() && p.iter().zip(&types).all(|(p, t)| c.fit(t, &p.ty) == Fit::Yes));
+        let fitting = |c: &Self| {
+            constructors.iter().find(|p| p.len() == types.len() && p.iter().zip(&types).all(|(p, t)| c.fit(t, &p.ty) == Fit::Yes))
+        };
         if fitting(self).is_none() {
             let same_count: Vec<_> = constructors.iter().filter(|p| p.len() == types.len()).collect();
             let mut counts: Vec<usize> = constructors.iter().map(|p| p.len()).collect();
@@ -599,6 +626,9 @@ impl Checker<'_, '_> {
         if let Some((class, script)) = project.resources.get(path) {
             let script = script.as_ref().and_then(|s| self.world.by_path.get(s)).copied();
             return script.or_else(|| self.world.godot_class(class)).map(Type::Class);
+        }
+        if project.scenes.contains_key(path) {
+            self.loaded_scenes.push((path.to_string(), self.file, span));
         }
         let class = match path.rsplit('.').next().unwrap_or("") {
             "tscn" | "scn" | "glb" | "gltf" | "blend" | "fbx" => "PackedScene",

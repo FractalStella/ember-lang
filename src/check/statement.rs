@@ -11,11 +11,23 @@ use crate::types::{ClassId, Type};
 use crate::walk::{self, Part};
 
 /// Godot's transitions, for `tween ... with bounce`.
-pub const TRANSITIONS: &[&str] = &["linear", "sine", "quint", "quart", "quad", "expo", "elastic", "cubic", "circ", "bounce", "back", "spring"];
+pub const TRANSITIONS: &[&str] =
+    &["linear", "sine", "quint", "quart", "quad", "expo", "elastic", "cubic", "circ", "bounce", "back", "spring"];
 
 /// List functions that change the list.
 const CHANGES_LIST: &[&str] = &[
-    "append", "append_array", "push_back", "push_front", "insert", "erase", "remove_at", "clear", "pop_back", "pop_front", "pop_at", "resize",
+    "append",
+    "append_array",
+    "push_back",
+    "push_front",
+    "insert",
+    "erase",
+    "remove_at",
+    "clear",
+    "pop_back",
+    "pop_front",
+    "pop_at",
+    "resize",
 ];
 
 impl<'p> Checker<'_, 'p> {
@@ -104,7 +116,10 @@ impl<'p> Checker<'_, 'p> {
                 let ty = self.value(target, None);
                 self.assignable(target, &ty);
                 if !ty.is_number() && !ty.is_unknown() {
-                    self.error(span, format!("{} needs a number, {} is {}", if *up { "++" } else { "--" }, self.short_text(target), self.world.a(&ty)));
+                    self.error(
+                        span,
+                        format!("{} needs a number, {} is {}", if *up { "++" } else { "--" }, self.short_text(target), self.world.a(&ty)),
+                    );
                 }
                 self.changed(target, None);
             }
@@ -262,10 +277,10 @@ impl<'p> Checker<'_, 'p> {
     fn assign(&mut self, target: &Value, operator: Option<Operator>, value: &Value) {
         if operator.is_none() {
             // Giving a value isn't reading one: neither "no value yet" nor what a check said matters.
-            if let ValueKind::Name(name) = &target.kind {
-                if let Some(id) = self.variable(name).map(|v| v.id) {
-                    self.flow.unset.remove(&id);
-                }
+            if let ValueKind::Name(name) = &target.kind
+                && let Some(id) = self.variable(name).map(|v| v.id)
+            {
+                self.flow.unset.remove(&id);
             }
         }
         let was_used = match &target.kind {
@@ -273,10 +288,10 @@ impl<'p> Checker<'_, 'p> {
             _ => None,
         };
         let seen = self.value(target, None);
-        if let (Some(false), None, ValueKind::Name(name)) = (was_used, operator, &target.kind) {
-            if let Some(variable) = self.variable(name) {
-                variable.is_used = false;
-            }
+        if let (Some(false), None, ValueKind::Name(name)) = (was_used, operator, &target.kind)
+            && let Some(variable) = self.variable(name)
+        {
+            variable.is_used = false;
         }
         let declared = self.note().narrowed.remove(&target.id).unwrap_or(seen.clone());
         self.note().types[target.id as usize] = declared.clone();
@@ -313,7 +328,10 @@ impl<'p> Checker<'_, 'p> {
             None if seen == Type::Text => {
                 self.error(value.span, format!("{name} is a string, this is {}: write $\"{{...}}\"", self.world.a(&given)));
             }
-            None => self.error(value.span, format!("{}= doesn't work between {} and {}", operator.text(), self.world.a(&seen), self.world.a(&given))),
+            None => self.error(
+                value.span,
+                format!("{}= doesn't work between {} and {}", operator.text(), self.world.a(&seen), self.world.a(&given)),
+            ),
             Some(result) if self.fit(&result, &declared) != Fit::Yes => {
                 self.error(value.span, format!("{name} is {}, this gives {}", self.world.a(&declared), self.world.a(&result)));
             }
@@ -326,15 +344,15 @@ impl<'p> Checker<'_, 'p> {
 
     /// Notes that a variable or field got a new value. `given` is the type of the place and of the value.
     fn changed(&mut self, target: &Value, given: Option<(&Type, &Type)>) {
-        if let ValueKind::Name(name) = &target.kind {
-            if let Some(variable) = self.variable(name) {
-                variable.is_changed = true;
-            }
+        if let ValueKind::Name(name) = &target.kind
+            && let Some(variable) = self.variable(name)
+        {
+            variable.is_changed = true;
         }
-        if let Some(Use::Member { member, .. }) = self.note().uses.get(&target.id).cloned() {
-            if let Some(owner) = member.owner {
-                self.filled.insert((owner, member.name.clone()));
-            }
+        if let Some(Use::Member { member, .. }) = self.note().uses.get(&target.id).cloned()
+            && let Some(owner) = member.owner
+        {
+            self.filled.insert((owner, member.name.clone()));
         }
         let Some(path) = self.path(target) else { return };
         self.flow.forget(&path);
@@ -345,11 +363,11 @@ impl<'p> Checker<'_, 'p> {
     }
 
     fn assignable(&mut self, target: &Value, ty: &Type) {
-        if let ValueKind::Name(name) = &target.kind {
-            if self.variable(name).is_some_and(|v| v.is_const) {
-                self.error(target.span, format!("{name} is const"));
-                return;
-            }
+        if let ValueKind::Name(name) = &target.kind
+            && self.variable(name).is_some_and(|v| v.is_const)
+        {
+            self.error(target.span, format!("{name} is const"));
+            return;
         }
         let used = self.note().uses.get(&target.id).cloned();
         match (&target.kind, used) {
@@ -512,12 +530,12 @@ impl<'p> Checker<'_, 'p> {
         let Some(name) = flow::written(list) else { return };
         let mut found = None;
         walk::statement(body, &mut |part| {
-            if let Part::Value(Value { kind: ValueKind::Call { function, .. }, span, .. }) = part {
-                if let ValueKind::Member { target, name: called, .. } = &function.kind {
-                    if CHANGES_LIST.contains(&called.text.as_str()) && flow::written(target).as_ref() == Some(&name) {
-                        found.get_or_insert(*span);
-                    }
-                }
+            if let Part::Value(Value { kind: ValueKind::Call { function, .. }, span, .. }) = part
+                && let ValueKind::Member { target, name: called, .. } = &function.kind
+                && CHANGES_LIST.contains(&called.text.as_str())
+                && flow::written(target).as_ref() == Some(&name)
+            {
+                found.get_or_insert(*span);
             }
             true
         });
@@ -530,7 +548,8 @@ impl<'p> Checker<'_, 'p> {
         let ty = self.value(value, None);
         let patterns: Vec<&[Value]> = arms.iter().map(|a| a.patterns.as_slice()).collect();
         self.patterns(span, &ty, &patterns, false);
-        let covers_all = matches!(ty.solid(), Type::Enum(_)) || patterns.iter().any(|p| p.is_empty()) || (ty == Type::Bool && patterns.len() > 1);
+        let covers_all =
+            matches!(ty.solid(), Type::Enum(_)) || patterns.iter().any(|p| p.is_empty()) || (ty == Type::Bool && patterns.len() > 1);
         let before = self.flow.clone();
         let mut after = Flow { ended: covers_all, ..before.clone() };
         for arm in arms {
@@ -615,7 +634,20 @@ impl<'p> Checker<'_, 'p> {
         } else {
             self.assignable(&tween.target, &ty);
         }
-        const SMOOTH: &[&str] = &["Vector2", "Vector3", "Vector4", "Color", "Quaternion", "Basis", "Transform2D", "Transform3D", "Rect2", "Vector2i", "Vector3i", "Vector4i"];
+        const SMOOTH: &[&str] = &[
+            "Vector2",
+            "Vector3",
+            "Vector4",
+            "Color",
+            "Quaternion",
+            "Basis",
+            "Transform2D",
+            "Transform3D",
+            "Rect2",
+            "Vector2i",
+            "Vector3i",
+            "Vector4i",
+        ];
         if !matches!(&ty, Type::Int | Type::Float | Type::Unknown) && !matches!(&ty, Type::Value(name) if SMOOTH.contains(name)) {
             self.error(tween.target.span, format!("tween can't change {} smoothly", self.world.a(&ty)));
         }
@@ -624,7 +656,8 @@ impl<'p> Checker<'_, 'p> {
         if let Some(with) = &tween.with {
             let name = with.text.trim_end_matches("_in_out").trim_end_matches("_in").trim_end_matches("_out");
             if !TRANSITIONS.contains(&name) {
-                let hint = crate::source::closest(name, TRANSITIONS.iter().copied()).map(|t| format!(", did you mean {t}?")).unwrap_or_default();
+                let hint =
+                    crate::source::closest(name, TRANSITIONS.iter().copied()).map(|t| format!(", did you mean {t}?")).unwrap_or_default();
                 self.error(with.span, format!("there is no movement \"{}\"{hint}", with.text));
             }
         }
@@ -652,7 +685,11 @@ impl<'p> Checker<'_, 'p> {
         for (_, span, function) in calls {
             match self.effect(self.file, function, 0) {
                 Effect::None => {}
-                Effect::Unsure => self.warn(span, "unsure_check", format!("{} may change something, and check isn't in the exported game", self.short_text(function))),
+                Effect::Unsure => self.warn(
+                    span,
+                    "unsure_check",
+                    format!("{} may change something, and check isn't in the exported game", self.short_text(function)),
+                ),
                 Effect::Changes => self.error(span, "check can't change anything"),
             }
         }
@@ -664,22 +701,37 @@ impl<'p> Checker<'_, 'p> {
         match self.notes[file].uses.get(&function.id) {
             Some(Use::Type(_) | Use::Special("find" | "find_all" | "cast_ray" | "range")) => Effect::None,
             Some(Use::Special(name)) if super::linq::NAMES.contains(name) => Effect::None,
-            Some(Use::Global(name)) => if name.starts_with("print") || name.starts_with("rand") { Effect::Changes } else { Effect::None },
+            Some(Use::Global(name)) => {
+                if name.starts_with("print") || name.starts_with("rand") {
+                    Effect::Changes
+                } else {
+                    Effect::None
+                }
+            }
             Some(Use::ValueMember) => {
                 let ValueKind::Member { target, name, .. } = &function.kind else { return Effect::Unsure };
-                let changes = matches!(self.notes[file].ty(target.id), Type::List(_) | Type::Dictionary(_)) && CHANGES_LIST.contains(&name.text.as_str());
+                let changes = matches!(self.notes[file].ty(target.id), Type::List(_) | Type::Dictionary(_))
+                    && CHANGES_LIST.contains(&name.text.as_str());
                 if changes || name.text == "emit" || name.text == "connect" { Effect::Changes } else { Effect::None }
             }
             Some(Use::Member { member, state }) => {
                 let MemberKind::Function(info) = &member.kind else { return Effect::Unsure };
                 let Some(owner) = member.owner else { return Effect::Unsure };
                 let Some(class) = self.world.script(owner).filter(|c| c.language == world::Language::Ember) else {
-                    return if info.is_const { Effect::None } else if self.world.script(owner).is_none() { Effect::Changes } else { Effect::Unsure };
+                    return if info.is_const {
+                        Effect::None
+                    } else if self.world.script(owner).is_none() {
+                        Effect::Changes
+                    } else {
+                        Effect::Unsure
+                    };
                 };
                 if depth > DEEPEST {
                     return Effect::Unsure;
                 }
-                let Some(body) = self.written_function(owner, state.as_deref(), &member.name).and_then(|f| f.body.as_ref()) else { return Effect::Unsure };
+                let Some(body) = self.written_function(owner, state.as_deref(), &member.name).and_then(|f| f.body.as_ref()) else {
+                    return Effect::Unsure;
+                };
                 self.effect_of_body(class.file, body, depth)
             }
             _ => Effect::Unsure,
@@ -694,7 +746,7 @@ impl<'p> Checker<'_, 'p> {
                 Part::Statement(s) => match &s.kind {
                     StatementKind::Variable(v) => own.push(v.name.text.clone()),
                     StatementKind::Assign { target, .. } | StatementKind::Step { target, .. } => {
-                        if !flow::written(target).is_some_and(|w| own.iter().any(|o| *o == w)) {
+                        if !flow::written(target).is_some_and(|w| own.contains(&w)) {
                             effect = Effect::Changes;
                         }
                     }
@@ -732,7 +784,9 @@ fn has_way_out(body: &Statement) -> bool {
     let mut found = false;
     walk::statement(body, &mut |part| {
         found |= match part {
-            Part::Statement(s) => matches!(s.kind, StatementKind::Break | StatementKind::Return(_) | StatementKind::ReturnAfter(_) | StatementKind::Go(_)),
+            Part::Statement(s) => {
+                matches!(s.kind, StatementKind::Break | StatementKind::Return(_) | StatementKind::ReturnAfter(_) | StatementKind::Go(_))
+            }
             Part::Value(v) => matches!(v.kind, ValueKind::Await(_) | ValueKind::AwaitTween(_)),
         };
         !walk::runs_later(part)

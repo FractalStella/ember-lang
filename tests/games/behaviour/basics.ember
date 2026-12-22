@@ -285,7 +285,7 @@ string gone(Timer timer) {
     timer.free();
     Timer? copy = timer;
     string text = timer == null ? "gone" : "there";
-    text += $" {timer is Timer} ";
+    text += $" {timer is Timer} ";  // ignore: always_true
     text += copy == null ? "null" : "copy";
     return text;
 }

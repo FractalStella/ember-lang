@@ -14,9 +14,9 @@ mod states;
 mod value;
 
 use crate::ast::{Id, StatementKind, ValueKind};
+use crate::check::Checked;
 use crate::check::notes::{Notes, Use};
 use crate::check::world::{Language, World};
-use crate::check::Checked;
 use crate::types::{ClassId, Type};
 use crate::walk::{self, Part};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -235,18 +235,21 @@ fn plan(checked: &Checked) -> Plan {
                     Part::Statement(s) => {
                         needs_clock |= matches!(
                             s.kind,
-                            StatementKind::After { .. } | StatementKind::Every { .. } | StatementKind::Tween(_) | StatementKind::Cooldown { .. }
+                            StatementKind::After { .. }
+                                | StatementKind::Every { .. }
+                                | StatementKind::Tween(_)
+                                | StatementKind::Cooldown { .. }
                         );
                     }
                     Part::Value(v) => {
                         needs_clock |= matches!(v.kind, ValueKind::AwaitTween(_));
                         needs_clock |= matches!(&v.kind, ValueKind::Await(t) if notes.ty(t.id).is_number());
-                        if let ValueKind::Call { function, arguments } = &v.kind {
-                            if let (Some(Use::Special("find" | "find_all")), Some(first)) = (notes.uses.get(&function.id), arguments.first()) {
-                                if let Type::Name(ty) = notes.ty(first.value.id) {
-                                    plan.found.extend(ty.class());
-                                }
-                            }
+                        if let ValueKind::Call { function, arguments } = &v.kind
+                            && let (Some(Use::Special("find" | "find_all")), Some(first)) =
+                                (notes.uses.get(&function.id), arguments.first())
+                            && let Type::Name(ty) = notes.ty(first.value.id)
+                        {
+                            plan.found.extend(ty.class());
                         }
                     }
                 }
@@ -259,12 +262,11 @@ fn plan(checked: &Checked) -> Plan {
                 let Some(stays) = &field.stays else { continue };
                 for limit in [&stays.low, &stays.high] {
                     walk::value(limit, &mut |part| {
-                        if let Part::Value(v) = part {
-                            if let Some(Use::Member { member, state: None }) = notes.uses.get(&v.id) {
-                                if let (Some(owner), crate::check::world::MemberKind::Field(_)) = (member.owner, &member.kind) {
-                                    plan.limits.insert((owner, member.name.clone()));
-                                }
-                            }
+                        if let Part::Value(v) = part
+                            && let Some(Use::Member { member, state: None }) = notes.uses.get(&v.id)
+                            && let (Some(owner), crate::check::world::MemberKind::Field(_)) = (member.owner, &member.kind)
+                        {
+                            plan.limits.insert((owner, member.name.clone()));
                         }
                         true
                     });

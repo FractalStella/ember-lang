@@ -9,9 +9,50 @@ use crate::lexer::{self, Comment, Kind, Token};
 use crate::source::{Problem, Span};
 
 const RESERVED: &[&str] = &[
-    "abstract", "and", "as", "await", "base", "bool", "break", "case", "class", "const", "continue", "default", "do", "else", "enum",
-    "false", "float", "for", "if", "in", "int", "interface", "is", "late", "namespace", "new", "not", "null", "or", "override", "private",
-    "protected", "readonly", "return", "signal", "static", "string", "switch", "this", "true", "using", "var", "void", "while",
+    "abstract",
+    "and",
+    "as",
+    "await",
+    "base",
+    "bool",
+    "break",
+    "case",
+    "class",
+    "const",
+    "continue",
+    "default",
+    "do",
+    "else",
+    "enum",
+    "false",
+    "float",
+    "for",
+    "if",
+    "in",
+    "int",
+    "interface",
+    "is",
+    "late",
+    "namespace",
+    "new",
+    "not",
+    "null",
+    "or",
+    "override",
+    "private",
+    "protected",
+    "readonly",
+    "return",
+    "signal",
+    "static",
+    "string",
+    "switch",
+    "this",
+    "true",
+    "using",
+    "var",
+    "void",
+    "while",
 ];
 
 /// Words with a meaning only where a statement or member starts.
@@ -26,8 +67,15 @@ pub struct Parsed {
 
 pub fn parse(source: &str) -> Parsed {
     let lexed = lexer::lex(source);
-    let mut parser =
-        Parser { source, tokens: lexed.tokens, at: 0, ids: 0, comments: lexed.comments, problems: lexed.problems, limits: Limits::default() };
+    let mut parser = Parser {
+        source,
+        tokens: lexed.tokens,
+        at: 0,
+        ids: 0,
+        comments: lexed.comments,
+        problems: lexed.problems,
+        limits: Limits::default(),
+    };
     let mut file = parser.file();
     file.ids = parser.ids;
     parser.problems.sort_by_key(|p| p.span.start);

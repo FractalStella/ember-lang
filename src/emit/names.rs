@@ -7,7 +7,19 @@ use crate::types::{ClassId, Type};
 
 /// Functions of Godot that the made code calls, so a local variable can't take their names.
 const CALLED: &[&str] = &[
-    "Array", "Dictionary", "bool", "clampf", "clampi", "float", "fmod", "int", "is_instance_valid", "push_error", "str", "get_tree", "len",
+    "Array",
+    "Dictionary",
+    "bool",
+    "clampf",
+    "clampi",
+    "float",
+    "fmod",
+    "int",
+    "is_instance_valid",
+    "push_error",
+    "str",
+    "get_tree",
+    "len",
 ];
 
 /// Whether other scripts can use a class by its name alone. Not when an autoload has that name.
@@ -106,7 +118,9 @@ impl Maker<'_, '_> {
         let e = world.enumeration(id);
         match e.owner {
             // The small classes of a file see what is in its main one.
-            Some(owner) if world.script(owner).is_some_and(|c| c.file == self.file && (owner == self.class || c.small.is_none())) => e.name.clone(),
+            Some(owner) if world.script(owner).is_some_and(|c| c.file == self.file && (owner == self.class || c.small.is_none())) => {
+                e.name.clone()
+            }
             Some(owner) => format!("{}.{}", self.class_ref(owner), e.name),
             None if e.path.is_empty() => e.name.clone(),
             None if e.path == world.project.sources[self.file].path => e.name.clone(),

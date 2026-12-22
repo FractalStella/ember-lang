@@ -10,7 +10,10 @@ use std::collections::{HashMap, HashSet};
 pub enum Use {
     Local(Id),
     /// A member of a class. `state` when it belongs to one of its states.
-    Member { member: Box<Member>, state: Option<String> },
+    Member {
+        member: Box<Member>,
+        state: Option<String>,
+    },
     /// A member of a list, a text, a vector...
     ValueMember,
     /// `Chase` in `state == Chase`

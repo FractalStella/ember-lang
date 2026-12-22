@@ -1,0 +1,182 @@
+class Main : Node
+
+// Every mistake here has to end only its own function: logged with its line, and the game goes on.
+// In an exported game, a mistake that isn't caught closes the game.
+
+late Car car;
+int zero = 0;
+int[] numbers = [1, 2];
+Dictionary<string, int> prices = { "apple": 3 };
+int went_on = 0;
+int stopped = 0;
+
+void ready() {
+    car = new Car();
+    car.free();
+
+    expect(call_gone() == 0, "calling something destroyed");
+    expect(read_gone() == 0, "reading from something destroyed");
+    write_gone();
+    count_gone();
+    signal_gone();
+    chain_gone();
+    in_condition();
+    in_loop();
+    in_switch(1);
+    expect(divide() == 0, "dividing by 0");
+    expect(rest() == 0, "the rest of a division by 0");
+    divide_into();
+    expect(past_the_end() == 0, "reading past the end");
+    write_past_the_end();
+    expect(missing_key() == 0, "a key that isn't there");
+    expect(first_of_none() == 0, "first() of an empty list");
+    expect(give_list().size() == 0, "a function that gives a list");
+    expect(give_text() == "", "a function that gives text");
+    expect(give_place() == Vector2.ZERO, "a function that gives a value of Godot");
+    numbers.where(n => n / zero > 0);
+    in_lambda();
+    after 0.05s in_after();
+    int ticks = 0;
+    every 0.05s {
+        ticks++;
+        car.drive(ticks);
+        went_on++;
+    }
+    await 0.5s;
+    expect(went_on == 0, "nothing after a mistake runs");
+    expect(ticks > 1, "every goes on after a mistake");
+    print($"passed: {stopped}, failed: {went_on}");
+    get_tree().quit();
+}
+
+void expect(bool is_right, string what) {
+    if (is_right) {
+        stopped++;
+    } else {
+        went_on++;
+        print("WRONG: ", what);
+    }
+}
+
+int call_gone() {
+    int result = car.drive(5);
+    went_on++;
+    return result + 1;
+}
+
+int read_gone() {
+    int heat = car.heat;
+    went_on++;
+    return heat + 1;
+}
+
+void write_gone() {
+    car.heat = 5;
+    went_on++;
+}
+
+void count_gone() {
+    car.heat += 5;
+    went_on++;
+}
+
+void signal_gone() {
+    car.honked.emit();
+    went_on++;
+}
+
+void chain_gone() {
+    car.next?.drive(5);
+    went_on++;
+}
+
+void in_condition() {
+    if (zero == 0 and car.heat > 2) went_on++;
+    went_on++;
+}
+
+void in_loop() {
+    while (car.heat > 2) went_on++;
+    went_on++;
+}
+
+void in_switch(int kind) {
+    switch (kind) {
+        1 => car.drive(1);
+        default => went_on++;
+    }
+    went_on++;
+}
+
+int divide() {
+    int result = 5 / zero;
+    went_on++;
+    return result + 1;
+}
+
+int rest() {
+    int result = 5 % zero;
+    went_on++;
+    return result + 1;
+}
+
+void divide_into() {
+    int total = 5;
+    total /= zero;
+    went_on++;
+}
+
+int past_the_end() {
+    int result = numbers[7];
+    went_on++;
+    return result + 1;
+}
+
+void write_past_the_end() {
+    numbers[7] = 3;
+    went_on++;
+}
+
+int missing_key() {
+    int result = prices["pear"];
+    went_on++;
+    return result + 1;
+}
+
+int first_of_none() {
+    int result = numbers.where(n => n > 50).first();
+    went_on++;
+    return result + 1;
+}
+
+int[] give_list() {
+    car.drive(1);
+    went_on++;
+    return [1];
+}
+
+string give_text() {
+    car.drive(1);
+    went_on++;
+    return "text";
+}
+
+Vector2 give_place() {
+    car.drive(1);
+    went_on++;
+    return Vector2.ONE;
+}
+
+void in_lambda() {
+    Action broken = () => {
+        car.drive(1);
+        went_on++;
+    };
+    broken();
+    stopped++;
+}
+
+void in_after() {
+    car.drive(1);
+    went_on++;
+}

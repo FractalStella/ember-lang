@@ -58,7 +58,9 @@ impl Flow {
 
     /// Forgets what code that runs again, or later, could have changed.
     pub fn forget_written(&mut self, names: &HashSet<String>) {
-        let changed = |written: &str| names.iter().any(|n| written == n || written.strip_prefix(n.as_str()).is_some_and(|rest| rest.starts_with('.')));
+        let changed = |written: &str| {
+            names.iter().any(|n| written == n || written.strip_prefix(n.as_str()).is_some_and(|rest| rest.starts_with('.')))
+        };
         self.facts.retain(|_, fact| !changed(&fact.written));
     }
 }
@@ -78,10 +80,10 @@ pub fn written(value: &Value) -> Option<String> {
 pub fn changed_in(visit: impl FnOnce(&mut dyn FnMut(Part) -> bool)) -> HashSet<String> {
     let mut out = HashSet::new();
     visit(&mut |part| {
-        if let Part::Statement(s) = part {
-            if let StatementKind::Assign { target, .. } | StatementKind::Step { target, .. } = &s.kind {
-                out.extend(written(target));
-            }
+        if let Part::Statement(s) = part
+            && let StatementKind::Assign { target, .. } | StatementKind::Step { target, .. } = &s.kind
+        {
+            out.extend(written(target));
         }
         true
     });

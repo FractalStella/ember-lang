@@ -132,7 +132,8 @@ fn read_class(lines: &[(usize, String)], at: &mut usize, indent: usize) -> Scrip
             continue;
         }
         let (is_static, line) = line.strip_prefix("static ").map_or((false, line), |l| (true, l.trim_start()));
-        let (word, rest) = line.split_once(|c: char| !(c.is_alphanumeric() || c == '_')).map_or((line, ""), |(w, _)| (w, line[w.len()..].trim_start()));
+        let (word, rest) =
+            line.split_once(|c: char| !(c.is_alphanumeric() || c == '_')).map_or((line, ""), |(w, _)| (w, line[w.len()..].trim_start()));
         let is_abstract = std::mem::take(&mut abstract_next);
         let name: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
         let after = rest[name.len()..].trim_start();
@@ -152,7 +153,7 @@ fn read_class(lines: &[(usize, String)], at: &mut usize, indent: usize) -> Scrip
                 class.name = Some(name);
                 class.is_abstract = is_abstract;
                 if let Some(parent) = after.strip_prefix("extends ") {
-                    class.parent = Some(parent.trim_end_matches(|c| c == ':' || c == ' ').trim_matches('"').to_string());
+                    class.parent = Some(parent.trim_end_matches([':', ' ']).trim_matches('"').to_string());
                 }
                 script.classes.push(class);
             }
@@ -160,7 +161,8 @@ fn read_class(lines: &[(usize, String)], at: &mut usize, indent: usize) -> Scrip
             "const" => add(MemberKind::Constant(written_type(after))),
             "signal" => add(MemberKind::Signal(parameters(after))),
             "func" => {
-                let gives = after_brackets(after).trim_start().strip_prefix("->").map(|t| t.split(':').next().unwrap_or("").trim().to_string());
+                let gives =
+                    after_brackets(after).trim_start().strip_prefix("->").map(|t| t.split(':').next().unwrap_or("").trim().to_string());
                 add(MemberKind::Function { parameters: parameters(after), gives });
             }
             "enum" => {

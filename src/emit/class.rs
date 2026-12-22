@@ -267,7 +267,8 @@ impl<'p> Maker<'_, 'p> {
             let mut code = m.first_value(value, ty).text;
             if let Some(stays) = &field.stays {
                 let known = |v: &Value| flow::constant(v);
-                let is_inside = matches!((known(value), known(&stays.low), known(&stays.high)), (Some(v), Some(l), Some(h)) if v >= l && v <= h);
+                let is_inside =
+                    matches!((known(value), known(&stays.low), known(&stays.high)), (Some(v), Some(l), Some(h)) if v >= l && v <= h);
                 if !is_inside {
                     code = m.clamped(field, ty, &code);
                 }
@@ -432,11 +433,9 @@ impl<'p> Maker<'_, 'p> {
                     return self.push(format!("@export_range({})", parts.join(", ")));
                 }
                 if let Some(limits) = field.stays.as_ref().and_then(|s| Some((flow::constant(&s.low)?, flow::constant(&s.high)?))) {
-                    let step = if *ty == Type::Int { "" } else { ", 0.01, \"or_less\", \"or_greater\"" };
-                    let step = step.split(", \"or_less\"").next().unwrap_or("");
                     return self.push(match ty {
-                        Type::Int => format!("@export_range({}, {}{step})", limits.0 as i64, limits.1 as i64),
-                        _ => format!("@export_range({:?}, {:?}{step})", limits.0, limits.1),
+                        Type::Int => format!("@export_range({}, {})", limits.0 as i64, limits.1 as i64),
+                        _ => format!("@export_range({:?}, {:?})", limits.0, limits.1),
                     });
                 }
                 self.push("@export");
@@ -547,13 +546,15 @@ impl<'p> Maker<'_, 'p> {
         let class = self.world.class_name(id).to_string();
         let mut late = Vec::new();
         for member in &written.members {
-            if let MemberKind::Field(Field { name, set: Some(set), .. }) = &member.kind {
-                if !member.modifiers.is_static && self.set_needs_ready(id, &set.body) {
-                    late.push(name.text.clone());
-                }
+            if let MemberKind::Field(Field { name, set: Some(set), .. }) = &member.kind
+                && !member.modifiers.is_static
+                && self.set_needs_ready(id, &set.body)
+            {
+                late.push(name.text.clone());
             }
         }
-        let starts: Vec<&Member> = written.members.iter().filter(|m| matches!(m.kind, MemberKind::When(_) | MemberKind::Timed(_))).collect();
+        let starts: Vec<&Member> =
+            written.members.iter().filter(|m| matches!(m.kind, MemberKind::When(_) | MemberKind::Timed(_))).collect();
         if late.is_empty() && starts.is_empty() {
             return;
         }
@@ -622,12 +623,11 @@ impl<'p> Maker<'_, 'p> {
             code = super::value::stable(place);
         }
         if !safe {
-            let message = gdc::quoted(&format!("there is no {} here, so this when does nothing", self.shown(target)));
+            let message = format!("there is no {} here, so this when does nothing", self.shown(target));
             self.push(format!("if {} == null:", code.text));
-            let runtime = self.runtime();
             let for_export = self.for_export;
             self.deeper(|m| {
-                m.push(format!("{runtime}.stopped({message})"));
+                m.push_mistake(&message);
                 if !for_export {
                     m.push("breakpoint");
                 }

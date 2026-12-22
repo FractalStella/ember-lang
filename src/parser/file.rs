@@ -37,7 +37,8 @@ impl Parser<'_> {
             } else if self.is_class_head() {
                 self.class(&mut file, tags, std::mem::take(&mut private));
             } else {
-                let message = if self.is_word("using") { "using lines go at the top" } else { "a file starts with its class: class Player : Node3D" };
+                let message =
+                    if self.is_word("using") { "using lines go at the top" } else { "a file starts with its class: class Player : Node3D" };
                 self.error(self.here(), message);
                 while !self.at_end() && !self.is_class_head() {
                     self.next();
@@ -286,7 +287,10 @@ impl Parser<'_> {
         let name = self.name("this");
         let parameters = self.parameters();
         if inside != Inside::Class || self.is_sign(";") {
-            self.error(name.span, if inside == Inside::Class { "code goes inside a function" } else { "a function starts with its type: void jump()" });
+            self.error(
+                name.span,
+                if inside == Inside::Class { "code goes inside a function" } else { "a function starts with its type: void jump()" },
+            );
             self.eat(";");
             return None;
         }

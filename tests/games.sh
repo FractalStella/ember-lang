@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Plays the test games for real: in the editor's engine, as exported Linux games and as web exports in a browser.
+#   GODOT=<engine built with engine/ember.patch> LINUX_TEMPLATE=<...> WEB_TEMPLATE=<...> tests/games.sh
+# Optional, for C#: GODOT_MONO=<official Godot 4.8 .NET> (needs the .NET 10 SDK). WAYS="play linux web" picks fewer ways.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+: "${GODOT:?}" "${LINUX_TEMPLATE:?}" "${WEB_TEMPLATE:?}"
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+cargo build -q || exit 1
+
+# A copy of a game with its scripts compiled.
+copy() {
+    cp -r "tests/games/$1" "$out/$2" && target/debug/ember build "$out/$2" >"$out/$2.log" || cat "$out/$2.log"
+}
+
+play() {
+    copy "$1" "$1-play"
+    timeout 60 "$GODOT" --headless --path "$out/$1-play" 2>&1
+}
+
+export_game() { # <game> <preset> <file>
+    local folder="$out/$1-$2"
+    copy "$1" "$1-$2"
+    sed "s|LINUX_TEMPLATE|$LINUX_TEMPLATE|; s|WEB_TEMPLATE|$WEB_TEMPLATE|" tests/games/export_presets.cfg >"$folder/export_presets.cfg"
+    mkdir -p "$folder/build"
+    timeout 60 "$GODOT" --headless --path "$folder" --import >/dev/null 2>&1
+    timeout 60 "$GODOT" --headless --path "$folder" --export-release "$2" "build/$3" 2>&1 | grep -a ERROR
+}
+
+linux() {
+    export_game "$1" Linux game.x86_64
+    timeout 60 "$out/$1-Linux/build/game.x86_64" --headless 2>&1
+}
+
+web() {
+    export_game "$1" Web index.html
+    timeout 90 node tests/web.js "$out/$1-Web/build" 60
+}
+
+# The official engine doesn't know `.ember` files, but runs what Ember makes under an ordinary name.
+csharp() {
+    local folder="$out/csharp"
+    copy csharp csharp
+    cp "$folder/.godot/ember/play/truck.ember.gdc" "$folder/truck.gdc"
+    sed -i 's/\.ember"/.gdc"/' "$folder/main.tscn" "$folder/.godot/global_script_class_cache.cfg"
+    (cd "$folder" && dotnet build -v q >/dev/null)
+    timeout 60 "$GODOT_MONO" --headless --path "$folder" 2>&1
+}
+
+failed=0
+expect() { # <name> <text that has to be in what it printed>
+    if grep -aqF -- "$2" "$out/$1.txt"; then echo "good    $1: $2"; else
+        echo "WRONG   $1: no \"$2\" in:"
+        tail -n 30 "$out/$1.txt"
+        failed=1
+    fi
+}
+
+for game in behaviour faults; do
+    for way in ${WAYS:-play linux web}; do $way $game >"$out/$way-$game.txt" & done
+done
+[ -z "${GODOT_MONO:-}" ] || csharp >"$out/csharp.txt" &
+wait
+for way in ${WAYS:-play linux web}; do
+    for game in behaviour faults; do expect $way-$game "failed: 0"; done
+done
+[ ! -f "$out/linux-faults.txt" ] || expect linux-faults "main.ember:62 car is empty or was destroyed"
+[ -z "${GODOT_MONO:-}" ] || expect csharp "C# hears the signal, trips: 2"
+exit $failed

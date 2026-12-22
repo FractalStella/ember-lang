@@ -20,6 +20,8 @@ pub struct Node {
 #[derive(Debug, Default)]
 pub struct Scene {
     pub nodes: Vec<Node>,
+    /// The scenes in its nodes' fields, such as a `PackedScene bullet`: code creates those.
+    pub holds: Vec<String>,
     /// The signals connected in the scene itself.
     pub connected: Vec<String>,
 }
@@ -54,6 +56,9 @@ pub fn read(text: &str) -> Scene {
                     Some(parent) => format!("{parent}/{name}"),
                 };
                 let property = |key: &str| section.lines.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
+                let values = section.lines.iter().flat_map(|(_, value)| value.split("ExtResource(").skip(1));
+                let held = values.filter_map(|v| resources.get(v.split(')').next()?.trim().trim_matches('"')));
+                scene.holds.extend(held.filter(|path| path.ends_with(".tscn")).cloned());
                 scene.nodes.push(Node {
                     name,
                     path,
@@ -77,7 +82,8 @@ pub fn read_resource(text: &str) -> Option<(String, Option<String>)> {
     let unquoted = |v: &String| v.trim_matches('"').to_string();
     let class = sections.first()?.head.get("type").map(unquoted)?;
     let used = sections.iter().flat_map(|s| &s.lines).rev().find(|(k, _)| k == "script").map(|(_, v)| v.as_str());
-    let script = sections.iter().find(|s| s.kind == "ext_resource" && used == s.head.get("id").map(|id| format!("ExtResource({id})")).as_deref());
+    let script =
+        sections.iter().find(|s| s.kind == "ext_resource" && used == s.head.get("id").map(|id| format!("ExtResource({id})")).as_deref());
     Some((class, script.and_then(|s| s.head.get("path")).map(unquoted)))
 }
 

@@ -320,7 +320,7 @@ static func _bodies(ignore: Variant) -> Array[RID]:
 	return out
 
 
-# Says what went wrong in an exported game, where Godot doesn't look. The script and line come from Godot's own trace.
+# Says what went wrong in an exported game, where Godot doesn't look.
 static func stopped(message: String) -> void:
 	push_error(message)
 
