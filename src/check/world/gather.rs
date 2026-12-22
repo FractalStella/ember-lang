@@ -315,7 +315,7 @@ impl<'p> World<'p> {
     }
 
     /// A type as GDScript writes it. Without one it could be anything.
-    fn script_type(&self, text: Option<&str>, id: ClassId) -> Type {
+    pub fn script_type(&self, text: Option<&str>, id: ClassId) -> Type {
         let Some(text) = text else { return Type::Variant };
         if let Some(item) = text.strip_prefix("Array[") {
             return Type::list(self.script_type(Some(item.trim_end_matches(']')), id));

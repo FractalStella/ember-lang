@@ -321,6 +321,30 @@ impl<'p> World<'p> {
             .is_some_and(|s| s.nodes.iter().all(|n| n.scene.as_deref().is_none_or(|i| i != scene && self.knows_scene(i))))
     }
 
+    /// The scenes, and the place in them, where a class or one built on it is used.
+    pub fn scenes_with(&self, class: ClassId) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for (path, scene) in &self.project.scenes {
+            for node in &scene.nodes {
+                let script = node.script.as_ref().and_then(|s| self.by_path.get(s));
+                if script.is_some_and(|c| self.is_built_on(*c, class)) {
+                    out.push((path.clone(), node.path.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    /// The path of the node that `%name` finds.
+    pub fn unique_node(&self, scene: &str, name: &str) -> Option<String> {
+        // A scene built on another one only lists what it changes.
+        let scenes = &self.project.scenes;
+        let base = |scene: &&str| scenes.get(*scene)?.nodes.iter().find(|n| n.path.is_empty())?.scene.as_deref();
+        let line = std::iter::successors(Some(scene), base).take(scenes.len());
+        let mut nodes = line.filter_map(|scene| scenes.get(scene)).flat_map(|scene| &scene.nodes);
+        nodes.find(|n| n.is_unique && n.name == name).map(|n| n.path.clone())
+    }
+
     // Types
 
     /// Works out a written type. Says what is wrong with it, once.
@@ -438,6 +462,15 @@ impl<'p> World<'p> {
         self.project.sources[class.file].parsed.file.namespace.as_ref().map(|n| n.text.as_str())
     }
 
+    /// The namespace a file has to write a `using` for, to use this class.
+    pub fn needed_using(&self, class: ClassId, file: usize) -> Option<&str> {
+        let needed = self.namespace(class)?;
+        let file = &self.project.sources[file].parsed.file;
+        let own = file.namespace.as_ref().map_or("", |n| n.text.as_str());
+        let inside = own == needed || own.strip_prefix(needed).is_some_and(|rest| rest.starts_with('.'));
+        (!inside && !file.usings.iter().any(|u| u.name.text == needed)).then_some(needed)
+    }
+
     /// The type as Ember writes it.
     pub fn type_name(&self, ty: &Type) -> String {
         match ty {
@@ -482,6 +515,19 @@ impl<'p> World<'p> {
             _ => format!("a {name}"),
         }
     }
+}
+
+/// The path of a node counted from the root, or `None` above it.
+pub fn resolve_path(from: &str, path: &str) -> Option<String> {
+    let mut parts: Vec<&str> = from.split('/').filter(|p| !p.is_empty()).collect();
+    for part in path.split('/') {
+        match part {
+            ".." => _ = parts.pop()?,
+            "." => {}
+            _ => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
 }
 
 pub fn from_godot(name: &str, owner: Option<ClassId>, member: &godot::Member) -> Member {

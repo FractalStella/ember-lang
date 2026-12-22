@@ -2,11 +2,13 @@
 
 use std::collections::BTreeMap;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Settings {
     /// Name and path of the scripts and scenes that are always there.
     pub autoloads: BTreeMap<String, String>,
     pub inputs: Vec<String>,
+    /// The groups known to the whole project.
+    pub groups: Vec<String>,
     /// Warnings the project turned off or made stricter: `may_be_gone` is `off` or `error`.
     pub warnings: BTreeMap<String, String>,
 }
@@ -27,6 +29,7 @@ pub fn read(text: &str) -> Settings {
                     }
                 }
                 "input" => settings.inputs.push(key.to_string()),
+                "global_group" => settings.groups.push(key.trim_matches('"').to_string()),
                 "ember" => {
                     if let Some(name) = key.strip_prefix("warnings/") {
                         settings.warnings.insert(name.to_string(), value.to_string());

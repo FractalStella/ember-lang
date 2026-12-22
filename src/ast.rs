@@ -46,6 +46,8 @@ pub struct Class {
     /// The class it is built on and the interfaces, in the order written.
     pub bases: Vec<TypeRef>,
     pub members: Vec<Member>,
+    /// The `///` lines above it.
+    pub doc: String,
     pub span: Span,
 }
 

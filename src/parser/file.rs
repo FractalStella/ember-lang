@@ -28,6 +28,7 @@ impl Parser<'_> {
         let mut private = false;
         while !self.at_end() {
             let at = self.at;
+            let doc = self.doc(self.here().start);
             let tags = self.tags();
             private |= self.eat_word("private");
             if self.is_word("enum") {
@@ -35,7 +36,7 @@ impl Parser<'_> {
                 small.is_private = std::mem::take(&mut private);
                 file.small.push(Small::Enum(small));
             } else if self.is_class_head() {
-                self.class(&mut file, tags, std::mem::take(&mut private));
+                self.class(&mut file, doc, tags, std::mem::take(&mut private));
             } else {
                 let message =
                     if self.is_word("using") { "using lines go at the top" } else { "a file starts with its class: class Player : Node3D" };
@@ -83,7 +84,7 @@ impl Parser<'_> {
         Using { name, file, span: self.since(start) }
     }
 
-    fn class(&mut self, file: &mut File, tags: Vec<Tag>, is_private: bool) {
+    fn class(&mut self, file: &mut File, doc: String, tags: Vec<Tag>, is_private: bool) {
         let start = self.here();
         let is_abstract = self.eat_word("abstract");
         let is_interface = self.is_word("interface");
@@ -98,7 +99,7 @@ impl Parser<'_> {
                 }
             }
         }
-        let mut class = Class { name, is_interface, is_abstract, is_private, tags, bases, members: Vec::new(), span: start };
+        let mut class = Class { name, is_interface, is_abstract, is_private, tags, bases, members: Vec::new(), doc, span: start };
         let inside = if is_interface { Inside::Interface } else { Inside::Class };
         if self.eat("{") {
             class.members = self.members(inside, true);

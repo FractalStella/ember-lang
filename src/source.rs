@@ -1,7 +1,7 @@
 //! Places in a file, and the messages that point at them.
 
 /// Part of a file, in bytes from its start.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Span {
     pub start: u32,
     pub end: u32,
@@ -36,6 +36,11 @@ impl Lines {
     /// The line a position is on, counted from 1.
     pub fn line(&self, position: u32) -> u32 {
         self.starts.partition_point(|s| *s <= position) as u32
+    }
+
+    /// Where a line starts. Counted from 1, and past the last one it gives nothing.
+    pub fn start(&self, line: u32) -> Option<u32> {
+        self.starts.get(line.checked_sub(1)? as usize).copied()
     }
 
     /// Line and column, both counted from 1. The column counts bytes.

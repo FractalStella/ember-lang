@@ -14,10 +14,11 @@ pub struct Node {
     pub script: Option<String>,
     /// Reachable as `%Name`
     pub is_unique: bool,
+    pub groups: Vec<String>,
     pub properties: Vec<(String, String)>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Scene {
     pub nodes: Vec<Node>,
     /// The scenes in its nodes' fields, such as a `PackedScene bullet`: code creates those.
@@ -66,6 +67,7 @@ pub fn read(text: &str) -> Scene {
                     scene: section.head.get("instance").and_then(|v| resource(v)),
                     script: property("script").and_then(resource),
                     is_unique: property("unique_name_in_owner") == Some("true"),
+                    groups: section.head.get("groups").map(|g| quoted_parts(g)).unwrap_or_default(),
                     properties: section.lines.clone(),
                 });
             }
@@ -74,6 +76,11 @@ pub fn read(text: &str) -> Scene {
         }
     }
     scene
+}
+
+/// The texts in `["enemies", "targets"]`
+fn quoted_parts(list: &str) -> Vec<String> {
+    list.split('"').skip(1).step_by(2).map(|part| part.to_string()).collect()
 }
 
 /// The class of a resource (`.tres`) and the path of its script.

@@ -236,7 +236,7 @@ fn plan(checked: &Checked) -> Plan {
         for (id, _) in classes {
             let Some(written) = world.written(id) else { continue };
             let mut needs_clock = false;
-            each_part(written, &mut |part| {
+            walk::class(written, &mut |part| {
                 match part {
                     Part::Statement(s) => {
                         needs_clock |= matches!(
@@ -283,26 +283,6 @@ fn plan(checked: &Checked) -> Plan {
         debug_assert!(source.path.ends_with(".ember"));
     }
     plan
-}
-
-/// Visits all the code in a class.
-fn each_part<'a>(class: &'a crate::ast::Class, visit: &mut dyn FnMut(Part<'a>) -> bool) {
-    use crate::ast::MemberKind;
-    fn member<'a>(m: &'a crate::ast::Member, visit: &mut dyn FnMut(Part<'a>) -> bool) {
-        match &m.kind {
-            MemberKind::Field(f) => {
-                f.value.iter().for_each(|v| walk::value(v, visit));
-                f.get.iter().for_each(|b| walk::body(b, visit));
-                f.set.iter().for_each(|s| walk::body(&s.body, visit));
-            }
-            MemberKind::Function(f) | MemberKind::Constructor { function: f, .. } => f.body.iter().for_each(|b| walk::body(b, visit)),
-            MemberKind::When(w) => walk::body(&w.body, visit),
-            MemberKind::Timed(s) => walk::statement(s, visit),
-            MemberKind::State(s) => s.members.iter().for_each(|m| member(m, visit)),
-            MemberKind::Signal { .. } | MemberKind::Enum(_) => {}
-        }
-    }
-    class.members.iter().for_each(|m| member(m, visit));
 }
 
 impl Maker<'_, '_> {
