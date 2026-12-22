@@ -486,6 +486,9 @@ impl Checker<'_, '_> {
                 return;
             }
         }
+        if matches!(name, "call" | "callv") {
+            return; // Godot says these change nothing, but nobody knows what they run.
+        }
         let is_text_function = is_pure_place && function.is_const;
         if *gives != Type::Void && (function.is_const || is_text_function) {
             self.warn(value.span, "ignored_value", format!("nobody uses what {name} gives"));

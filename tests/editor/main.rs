@@ -5,6 +5,7 @@ mod fixes;
 mod format;
 mod half_written;
 mod look;
+mod paused;
 mod server;
 mod suggest;
 

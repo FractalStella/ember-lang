@@ -35,7 +35,7 @@ impl Maker<'_, '_> {
         let name = self.name("t");
         // Godot doesn't let a destroyed object into a variable with a type while playing in Forge.
         let written = if ty.class().is_some() && !self.for_export { "Variant".to_string() } else { self.type_ref(ty) };
-        let line = Line { number: self.line, indent: self.indent, text: format!("var {name}: {written} = {}", code.text) };
+        let line = Line { number: self.number(), indent: self.indent, text: format!("var {name}: {written} = {}", code.text) };
         self.out.insert(place, line);
         stable(name)
     }
@@ -681,19 +681,19 @@ impl Maker<'_, '_> {
             std::mem::take(&mut self.safe),
             self.watches_state,
             std::mem::replace(&mut self.is_later, true),
-            self.line,
+            (self.line, self.is_quiet),
             std::mem::take(&mut self.indent),
         );
         let ((), lines) = self.apart(|m| {
             m.body_lines(|m| {
-                boxes.into_iter().for_each(|b| m.push(b));
+                m.quietly(|m| boxes.into_iter().for_each(|b| m.push(b)));
                 make(m);
                 m.close();
             });
         });
-        (self.leave, self.around, self.safe, self.watches_state, self.is_later, self.line, self.indent) = before;
+        (self.leave, self.around, self.safe, self.watches_state, self.is_later, (self.line, self.is_quiet), self.indent) = before;
         let lines = super::render(&lines);
-        format!("(func({}){gives}:\n{lines}{1}{2}{1})", written.join(", "), gdc::LINE, self.line)
+        format!("(func({}){gives}:\n{lines}{1}{2}{1})", written.join(", "), gdc::LINE, self.number())
     }
 
     /// A parameter, and the line that makes it shared when a small function uses it too.

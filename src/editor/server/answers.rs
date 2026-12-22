@@ -7,6 +7,7 @@ use crate::editor::fixes::Fix;
 use crate::editor::json::Json;
 use crate::editor::names::Thing;
 use crate::editor::outline::{self, Entry};
+use crate::editor::paused::{Frame, Group, Shown};
 use crate::editor::position::Positions;
 use crate::editor::suggest::{Item, Kind};
 use crate::editor::{Edit, Spot, View, help};
@@ -77,8 +78,11 @@ impl Server<'_> {
             _ => {}
         }
         let Some(files) = &self.files else { return Err((NOT_READY, "no game is open".into())) };
-        if method == "workspace/symbol" {
-            return Ok(symbols(files, view, params.get("query").text().unwrap_or_default()));
+        match method {
+            "workspace/symbol" => return Ok(symbols(files, view, params.get("query").text().unwrap_or_default())),
+            "ember/calls" => return Ok(calls(view, params)),
+            "ember/variables" => return Ok(variables(view, params)),
+            _ => {}
         }
         let path = params.get("textDocument").get("uri").text().and_then(|uri| files.path(uri));
         let Some((path, text)) = path.and_then(|p| view.text(&p).map(|text| (p, text))) else { return Ok(Json::Null) };
@@ -153,6 +157,16 @@ impl At<'_, '_, '_> {
             "textDocument/formatting" => edits(&view.format(file, None), positions),
             "textDocument/rangeFormatting" => edits(&view.format(file, Some(positions.span(params.get("range")))), positions),
             "textDocument/semanticTokens/full" => Json::object([("data", colours(&view.colours(file), positions).into())]),
+            "ember/lines" => {
+                let callback = |(line, name): (u32, String)| Json::object([("line", (line - 1).into()), ("name", name.into())]);
+                let lines: Vec<u32> = view.lines_to_pause(file).iter().map(|l| l - 1).collect();
+                let callbacks: Vec<Json> = view.callback_lines(file).into_iter().map(callback).collect();
+                Json::object([("lines", lines.into()), ("callbacks", callbacks.into())])
+            }
+            "ember/breakpoint" => match view.breakpoint(file, params.get("line").number().unwrap_or(0) + 1) {
+                Some(line) => (line - 1).into(),
+                None => Json::Null,
+            },
             _ => return Err((UNKNOWN, format!("{method} isn't something ember knows"))),
         })
     }
@@ -351,6 +365,37 @@ fn outline_of(entries: &[Entry], positions: &Positions) -> Vec<Json> {
         ])
     };
     entries.iter().map(one).collect()
+}
+
+/// A call as Godot's debugger gives it, so its line counts from 1.
+fn frame(call: &Json) -> Frame {
+    let text = |field: &str| call.get(field).text().unwrap_or_default().to_string();
+    Frame { path: text("path"), line: call.get("line").number().unwrap_or(0), function: text("function") }
+}
+
+fn calls(view: &View, params: &Json) -> Json {
+    let frames: Vec<Frame> = params.get("calls").list().iter().map(frame).collect();
+    view.calls(&frames).into_iter().map(|name| name.map_or(Json::Null, |n| n.into())).collect::<Vec<Json>>().into()
+}
+
+fn variables(view: &View, params: &Json) -> Json {
+    let text = |v: &Json, field: &str| v.get(field).text().unwrap_or_default().to_string();
+    let given: Vec<(String, String)> = params.get("variables").list().iter().map(|v| (text(v, "name"), text(v, "value"))).collect();
+    let shown = |v: &Shown| {
+        let optional = |t: Option<&str>| t.map_or(Json::Null, |t| t.into());
+        Json::object([
+            ("raw", v.raw.as_str().into()),
+            ("name", v.name.as_str().into()),
+            ("type", v.ty.as_str().into()),
+            ("value", optional(v.value.as_deref())),
+            ("inside", optional(v.inside)),
+        ])
+    };
+    let group = |g: &Group| {
+        let variables: Vec<Json> = g.variables.iter().map(shown).collect();
+        Json::object([("title", g.title.as_str().into()), ("variables", variables.into())])
+    };
+    view.variables(&frame(params.get("call")), &given).iter().map(group).collect::<Vec<Json>>().into()
 }
 
 /// Everything in the project whose name has these letters in it.

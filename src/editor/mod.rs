@@ -12,6 +12,7 @@ pub mod hover;
 pub mod json;
 pub mod names;
 pub mod outline;
+pub mod paused;
 pub mod place;
 pub mod position;
 pub mod scenes;

@@ -9,6 +9,8 @@
 pub const VERSION: u32 = 101;
 pub const LINE: char = '\u{1}';
 pub const NAME: char = '\u{2}';
+/// Added to the number of a line that isn't the user's: the debugger passes over it (`EMBER_QUIET_LINE` in the engine).
+pub const QUIET: u32 = 1 << 30;
 
 /// In the order of `GDScriptTokenizer::Token::Type`.
 const KINDS: &[&str] = &[

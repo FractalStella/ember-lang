@@ -12,7 +12,7 @@ index 330120b..0e18bd1 100644
  		return canonicalize_path(p_path_a) == canonicalize_path(p_path_b);
  	}
 diff --git a/modules/gdscript/gdscript_analyzer.cpp b/modules/gdscript/gdscript_analyzer.cpp
-index 3bb7b87..e213e57 100644
+index 3bb7b87..f352c1e 100644
 --- a/modules/gdscript/gdscript_analyzer.cpp
 +++ b/modules/gdscript/gdscript_analyzer.cpp
 @@ -440,7 +440,7 @@ Error GDScriptAnalyzer::resolve_class_inheritance(GDScriptParser::ClassNode *p_c
@@ -60,6 +60,70 @@ index 3bb7b87..e213e57 100644
  		Ref<GDScriptParserRef> ref = parser->get_depended_parser_for(path);
  		if (ref.is_null()) {
  			push_error(vformat(R"(Could not find script for class "%s".)", p_class_name), p_source);
+@@ -6579,7 +6579,7 @@ void GDScriptAnalyzer::push_error(const String &p_message, const GDScriptParser:
+ 
+ void GDScriptAnalyzer::mark_node_unsafe(const GDScriptParser::Node *p_node) const {
+ #ifdef TOOLS_ENABLED
+-	if (p_node == nullptr) {
++	if (p_node == nullptr || parser->script_path.has_extension("ember")) {
+ 		return;
+ 	}
+ 
+diff --git a/modules/gdscript/gdscript_byte_codegen.cpp b/modules/gdscript/gdscript_byte_codegen.cpp
+index 12891df..27803ae 100644
+--- a/modules/gdscript/gdscript_byte_codegen.cpp
++++ b/modules/gdscript/gdscript_byte_codegen.cpp
+@@ -163,6 +163,8 @@ void GDScriptByteCodeGenerator::write_start(GDScript *p_script, const StringName
+ 	function->name = p_function_name;
+ 	function->_script = p_script;
+ 	function->source = p_script->get_script_path();
++	function->_ember = String(function->source).has_extension("ember");
++	function->_ember_runtime = String(function->source).ends_with("/ember/runtime.gd");
+ 
+ #ifdef DEBUG_ENABLED
+ 	function->func_cname = (String(function->source) + " - " + String(p_function_name)).utf8();
+@@ -422,7 +424,7 @@ void GDScriptByteCodeGenerator::set_signature(const String &p_signature) {
+ #endif
+ 
+ void GDScriptByteCodeGenerator::set_initial_line(int p_line) {
+-	function->_initial_line = p_line;
++	function->_initial_line = p_line & ~GDScriptFunction::EMBER_QUIET_LINE;
+ }
+ 
+ #define HAS_BUILTIN_TYPE(m_var) \
+@@ -1839,7 +1841,7 @@ void GDScriptByteCodeGenerator::write_newline(int p_line) {
+ 		// Add newline for debugger and stack tracking if enabled in the project settings.
+ 		append_opcode(GDScriptFunction::OPCODE_LINE);
+ 		append(p_line);
+-		current_line = p_line;
++		current_line = p_line & ~GDScriptFunction::EMBER_QUIET_LINE;
+ 	}
+ }
+ 
+diff --git a/modules/gdscript/gdscript_function.h b/modules/gdscript/gdscript_function.h
+index 4864112..7635ddb 100644
+--- a/modules/gdscript/gdscript_function.h
++++ b/modules/gdscript/gdscript_function.h
+@@ -346,6 +346,8 @@ private:
+ 
+ 	StringName name;
+ 	StringName source;
++	bool _ember = false;
++	bool _ember_runtime = false;
+ 	bool _static = false;
+ 	Vector<GDScriptDataType> argument_types;
+ 	// NOTE: This is the expected return type, but coroutines can actually return a `GDScriptFunctionState` object.
+@@ -356,6 +358,10 @@ private:
+ 
+ 	GDScript *_script = nullptr;
+ 	int _initial_line = 0;
++
++	// Ember: a line number with this bit is of code that the Ember compiler made up. The debugger never stops there.
++	static constexpr int EMBER_QUIET_LINE = 1 << 30;
++	bool _is_inside_ember_line(int p_line) const;
+ 	int _argument_count = 0;
+ 	int _vararg_index = -1;
+ 	int _stack_size = 0;
 diff --git a/modules/gdscript/gdscript_parser.cpp b/modules/gdscript/gdscript_parser.cpp
 index fab86a2..da4c08b 100644
 --- a/modules/gdscript/gdscript_parser.cpp
@@ -151,6 +215,88 @@ index 70d3506..674637d 100644
  		return "GDScript";
  	}
  	return "";
+diff --git a/modules/gdscript/gdscript_vm.cpp b/modules/gdscript/gdscript_vm.cpp
+index d765ef5..466939b 100644
+--- a/modules/gdscript/gdscript_vm.cpp
++++ b/modules/gdscript/gdscript_vm.cpp
+@@ -462,6 +462,23 @@ void (*type_init_function_table[])(Variant *) = {
+ #define METHOD_CALL_ON_NULL_VALUE_ERROR(method_pointer) "Cannot call method '" + (method_pointer)->get_name() + "' on a null value."
+ #define METHOD_CALL_ON_FREED_INSTANCE_ERROR(method_pointer) "Cannot call method '" + (method_pointer)->get_name() + "' on a previously freed instance."
+ 
++// A small function that runs while the line it is written in does, like the one in `enemies.where(e => e.is_near)`.
++bool GDScriptFunction::_is_inside_ember_line(int p_line) const {
++	if (name != SNAME("<anonymous lambda>")) {
++		return false;
++	}
++	int level = 1;
++	const int count = GDScriptLanguage::get_singleton()->debug_get_stack_level_count();
++	while (level < count && GDScriptLanguage::_get_stack_level(level)->function->_ember_runtime) {
++		level++;
++	}
++	if (level >= count) {
++		return false;
++	}
++	const GDScriptLanguage::CallLevel *caller = GDScriptLanguage::_get_stack_level(level);
++	return *caller->line == p_line && caller->function->source == source;
++}
++
+ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_args, int p_argcount, Callable::CallError &r_err, CallState *p_state) {
+ 	GodotProfileZoneScript(this, source, name, name, _initial_line);
+ 
+@@ -502,6 +519,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 	GDScript *script;
+ 	int ip = 0;
+ 	int line = _initial_line;
++	// Where the last line of Ember started. What comes after it with the same number still belongs to it.
++	int ember_line = 0;
++	int ember_ip = 0;
+ 
+ 	if (p_state) {
+ 		// Use existing (supplied) state (awaited).
+@@ -509,6 +529,8 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 		instruction_args = (Variant **)&p_state->stack.ptr()[sizeof(Variant) * p_state->stack_size]; // `ptr()` to avoid bounds check.
+ 		line = p_state->line;
+ 		ip = p_state->ip;
++		ember_line = line;
++		ember_ip = ip;
+ 		alloca_size = p_state->stack.size();
+ 		script = p_state->script;
+ 		p_instance = p_state->instance;
+@@ -3912,14 +3934,23 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 			OPCODE(OPCODE_LINE) {
+ 				CHECK_SPACE(2);
+ 
+-				line = _code_ptr[ip + 1];
++				const int written_line = _code_ptr[ip + 1];
++				line = written_line & ~EMBER_QUIET_LINE;
+ 				ip += 2;
+ 
+ 				if (EngineDebugger::is_active()) {
++					bool is_new_line = line == written_line && !_ember_runtime;
++					if (_ember && is_new_line) {
++						// Going back means a loop: that is the same line for the next time.
++						is_new_line = (line != ember_line || ip <= ember_ip) && !_is_inside_ember_line(line);
++						ember_line = line;
++						ember_ip = ip;
++					}
++
+ 					// line
+ 					bool do_break = false;
+ 
+-					if (unlikely(EngineDebugger::get_script_debugger()->get_lines_left() > 0)) {
++					if (unlikely(is_new_line && EngineDebugger::get_script_debugger()->get_lines_left() > 0)) {
+ 						if (EngineDebugger::get_script_debugger()->get_depth() <= 0) {
+ 							EngineDebugger::get_script_debugger()->set_lines_left(EngineDebugger::get_script_debugger()->get_lines_left() - 1);
+ 						}
+@@ -3928,7 +3959,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 						}
+ 					}
+ 
+-					if (EngineDebugger::get_script_debugger()->is_breakpoint(line, source)) {
++					if (is_new_line && EngineDebugger::get_script_debugger()->is_breakpoint(line, source)) {
+ 						do_break = true;
+ 					}
+ 
 diff --git a/modules/gdscript/register_types.cpp b/modules/gdscript/register_types.cpp
 index d1ed8f9..1cccd20 100644
 --- a/modules/gdscript/register_types.cpp

@@ -187,6 +187,21 @@ fn jumps_to_code_and_to_help() {
 }
 
 #[test]
+fn helps_while_paused() {
+    let mut editor = Editor::start("paused", &[("enemy.ember", ENEMY), ("door.ember", DOOR)]);
+    editor.open("enemy.ember", ENEMY);
+    let document = || ("textDocument", object([("uri", editor.uri("enemy.ember").into())]));
+    let (lines, breakpoint) = (object([document()]), object([document(), ("line", 4.into())]));
+    assert_eq!(editor.ask("ember/lines", lines).get("lines").to_string(), "[2,5]");
+    assert_eq!(editor.ask("ember/breakpoint", breakpoint).number(), Some(5));
+    let call = object([("path", "res://enemy.ember".into()), ("line", 6.into()), ("function", "hit".into())]);
+    assert_eq!(editor.ask("ember/calls", object([("calls", vec![call.clone()].into())])).to_string(), "[\"hit\"]");
+    let given = vec![object([("name", "power".into()), ("value", "5".into())])];
+    let groups = editor.ask("ember/variables", object([("call", call), ("variables", given.into())]));
+    assert_eq!(groups.list()[0].get("variables").list()[0].get("type").text(), Some("int"), "{groups}");
+}
+
+#[test]
 fn suggests_and_fixes() {
     let door = DOOR.replace("guard?.hit(5); // «é» 😀", "guard?.hi");
     let mut editor = Editor::start("suggest", &[("enemy.ember", ENEMY)]);

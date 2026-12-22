@@ -1,0 +1,46 @@
+class Robot : Node2D
+
+int power = 10 stays 0 to 100;
+int hits = 0;
+
+when $Button.pressed => press(1);
+
+void ready() {
+    int[] list = [3, 1, 2];
+    int[] big = list.where(n => n > 1);
+    for (int n in big) {
+        power += n;
+    }
+    for (int i in 2) hits++;
+    $Button.pressed.emit();
+    go Awake;
+}
+
+void press(int times) {
+    hits += times;
+}
+
+state Awake {
+    int seen = 7;
+
+    every 100s hits++;
+
+    void enter() {
+        int left = 2;
+        Callable count = () => left--;
+        count.call();
+        after 0.05s wake_up();
+        await 0.1s;
+        check left == 2;
+        go Asleep;
+    }
+}
+
+state Asleep {
+    void enter() => get_tree().quit();
+}
+
+void wake_up() {
+    string name = power > 5 ? "strong" : "weak";
+    print("awake ", name);
+}

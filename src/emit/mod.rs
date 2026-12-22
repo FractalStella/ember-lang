@@ -82,6 +82,8 @@ struct Maker<'c, 'p> {
     out: Vec<Line>,
     indent: usize,
     line: u32,
+    /// Whether what is made now is no code of the user's, so stepping passes over it.
+    is_quiet: bool,
     /// Numbers for the names of things in between.
     count: u32,
     leave: Leave,
@@ -117,7 +119,9 @@ pub fn readable(text: &str) -> String {
     let lines = text.lines().map(|line| {
         let mut parts = line.split(gdc::LINE);
         let (tabs, number, code) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-        format!("{number:>4}  {tabs}{}\n", code.replace(gdc::NAME, ""))
+        let number: u32 = number.parse().unwrap_or(0);
+        let mark = if number & gdc::QUIET != 0 { '.' } else { ' ' };
+        format!("{:>4}{mark} {tabs}{}\n", number & !gdc::QUIET, code.replace(gdc::NAME, ""))
     });
     lines.collect()
 }
@@ -135,6 +139,7 @@ fn file_text(checked: &Checked, plan: &Plan, file: usize, for_export: bool) -> S
         out: Vec::new(),
         indent: 0,
         line: 1,
+        is_quiet: true,
         count: 0,
         leave: Leave::Nothing,
         around: Vec::new(),
@@ -287,11 +292,35 @@ fn plan(checked: &Checked) -> Plan {
 
 impl Maker<'_, '_> {
     fn push(&mut self, text: impl Into<String>) {
-        self.out.push(Line { number: self.line, indent: self.indent, text: text.into() });
+        self.out.push(Line { number: self.number(), indent: self.indent, text: text.into() });
     }
 
+    /// The line that is made now, as the debugger is told about it.
+    fn number(&self) -> u32 {
+        if self.is_quiet { self.line | gdc::QUIET } else { self.line }
+    }
+
+    /// What comes now is made of this part of the user's code.
     fn at(&mut self, span: crate::source::Span) {
+        self.is_quiet = false;
         self.line = self.world.project.sources[self.file].lines.line(span.start);
+    }
+
+    /// What comes now only belongs to this part of the user's code: it is no step of its own.
+    fn quietly_at(&mut self, span: crate::source::Span) {
+        self.at(span);
+        self.is_quiet = true;
+    }
+
+    fn quietly(&mut self, make: impl FnOnce(&mut Self)) {
+        let before = std::mem::replace(&mut self.is_quiet, true);
+        make(self);
+        self.is_quiet = before;
+    }
+
+    /// The lines made since then are no steps. What is in a small function on them still can be.
+    fn quiet_since(&mut self, start: usize) {
+        self.out[start..].iter_mut().for_each(|line| line.number |= gdc::QUIET);
     }
 
     fn name(&mut self, start: &str) -> String {
@@ -322,7 +351,7 @@ impl Maker<'_, '_> {
         let start = self.out.len();
         self.deeper(make);
         if self.out.len() == start {
-            self.deeper(|m| m.push("pass"));
+            self.deeper(|m| m.quietly(|m| m.push("pass")));
         }
     }
 
