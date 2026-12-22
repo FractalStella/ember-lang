@@ -1,0 +1,178 @@
+diff --git a/modules/gdscript/gdscript.h b/modules/gdscript/gdscript.h
+index 330120b..0e18bd1 100644
+--- a/modules/gdscript/gdscript.h
++++ b/modules/gdscript/gdscript.h
+@@ -221,6 +221,8 @@ public:
+ #endif
+ 
+ 	static String canonicalize_path(const String &p_path);
++	// Ember scripts are GDScript to the engine: usable and extendable by class name or path.
++	static bool is_script_path(const String &p_path) { return p_path.has_extension("gd") || p_path.has_extension("ember"); }
+ 	_FORCE_INLINE_ static bool is_canonically_equal_paths(const String &p_path_a, const String &p_path_b) {
+ 		return canonicalize_path(p_path_a) == canonicalize_path(p_path_b);
+ 	}
+diff --git a/modules/gdscript/gdscript_analyzer.cpp b/modules/gdscript/gdscript_analyzer.cpp
+index 3bb7b87..e213e57 100644
+--- a/modules/gdscript/gdscript_analyzer.cpp
++++ b/modules/gdscript/gdscript_analyzer.cpp
+@@ -440,7 +440,7 @@ Error GDScriptAnalyzer::resolve_class_inheritance(GDScriptParser::ClassNode *p_c
+ 			if (p_class->extends_path.is_relative_path()) {
+ 				p_class->extends_path = class_type.script_path.get_base_dir().path_join(p_class->extends_path).simplify_path();
+ 			}
+-			if (!p_class->extends_path.has_extension(GDScriptLanguage::get_singleton()->get_extension())) {
++			if (!GDScript::is_script_path(p_class->extends_path)) {
+ 				push_error(vformat(R"("%s" is not a GDScript.)", p_class->extends_path), p_class, p_class->extends_end_line, p_class->extends_start_column, p_class->extends_end_line, p_class->extends_end_column);
+ 				return ERR_PARSE_ERROR;
+ 			}
+@@ -477,7 +477,7 @@ Error GDScriptAnalyzer::resolve_class_inheritance(GDScriptParser::ClassNode *p_c
+ 
+ 				if (GDScript::is_canonically_equal_paths(base_path, parser->script_path)) {
+ 					base = parser->head->self_type;
+-				} else if (base_path.has_extension(GDScriptLanguage::get_singleton()->get_extension())) {
++				} else if (GDScript::is_script_path(base_path)) {
+ 					Ref<GDScriptParserRef> base_parser = parser->get_depended_parser_for(base_path);
+ 					if (base_parser.is_null()) {
+ 						push_error(vformat(R"(Could not resolve super class "%s".)", name), id);
+@@ -503,7 +503,7 @@ Error GDScriptAnalyzer::resolve_class_inheritance(GDScriptParser::ClassNode *p_c
+ 				}
+ 			} else if (ProjectSettings::get_singleton()->has_autoload(name) && ProjectSettings::get_singleton()->get_autoload(name).is_singleton) {
+ 				const ProjectSettings::AutoloadInfo &info = ProjectSettings::get_singleton()->get_autoload(name);
+-				if (!info.path.has_extension(GDScriptLanguage::get_singleton()->get_extension())) {
++				if (!GDScript::is_script_path(info.path)) {
+ 					push_error(vformat(R"(Singleton %s is not a GDScript.)", info.name), id);
+ 					return ERR_PARSE_ERROR;
+ 				}
+@@ -821,7 +821,7 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
+ 				result = parser->head->self_type;
+ 			} else {
+ 				const String path = ScriptServer::get_global_class_path(first);
+-				if (path.has_extension(GDScriptLanguage::get_singleton()->get_extension())) {
++				if (GDScript::is_script_path(path)) {
+ 					Ref<GDScriptParserRef> ref = parser->get_depended_parser_for(path);
+ 					if (ref.is_null() || ref->raise_status(GDScriptParserRef::INHERITANCE_SOLVED) != OK) {
+ 						push_error(vformat(R"(Could not parse global class "%s" from "%s".)", first, ScriptServer::get_global_class_path(first)), p_type);
+@@ -3964,7 +3964,7 @@ GDScriptParser::DataType GDScriptAnalyzer::make_global_class_meta_type(const Str
+ 	GDScriptParser::DataType type;
+ 
+ 	const String path = ScriptServer::get_global_class_path(p_class_name);
+-	if (path.has_extension(GDScriptLanguage::get_singleton()->get_extension())) {
++	if (GDScript::is_script_path(path)) {
+ 		Ref<GDScriptParserRef> ref = parser->get_depended_parser_for(path);
+ 		if (ref.is_null()) {
+ 			push_error(vformat(R"(Could not find script for class "%s".)", p_class_name), p_source);
+diff --git a/modules/gdscript/gdscript_parser.cpp b/modules/gdscript/gdscript_parser.cpp
+index fab86a2..59c83b4 100644
+--- a/modules/gdscript/gdscript_parser.cpp
++++ b/modules/gdscript/gdscript_parser.cpp
+@@ -34,6 +34,7 @@
+ #include "gdscript_tokenizer_buffer.h"
+ 
+ #include "core/config/project_settings.h"
++#include "core/io/file_access.h"
+ #include "core/io/resource_loader.h"
+ #include "core/math/math_defs.h"
+ #include "core/object/class_db.h"
+@@ -446,6 +447,21 @@ void GDScriptParser::set_last_completion_call_arg(int p_argument) {
+ }
+ 
+ Error GDScriptParser::parse(const String &p_source_code, const String &p_script_path, bool p_for_completion, bool p_parse_body) {
++	// Ember: the source is not GDScript. Parse what the Ember compiler made of it, which carries the .ember line numbers.
++	if (p_script_path.has_extension("ember")) {
++		clear();
++		parse_body = p_parse_body;
++		const String compiled = ember_compiled_path(p_script_path);
++		if (!FileAccess::exists(compiled)) {
++			push_error("This Ember script has not been compiled.");
++			return ERR_PARSE_ERROR;
++		}
++		const Error err = parse_binary(FileAccess::get_file_as_bytes(compiled), p_script_path);
++		if (err != OK && errors.is_empty()) { // Callers read the first error: an unreadable file has none of its own.
++			push_error("This Ember script was compiled for another version of the engine.");
++		}
++		return err;
++	}
+ 	clear();
+ 
+ 	String source = p_source_code;
+@@ -537,6 +553,11 @@ Error GDScriptParser::parse(const String &p_source_code, const String &p_script_
+ 	}
+ }
+ 
++String GDScriptParser::ember_compiled_path(const String &p_script_path, bool p_for_export) {
++	const String folder = ProjectSettings::get_singleton()->get_project_data_path().path_join(p_for_export ? "ember/export" : "ember/play");
++	return folder.path_join(p_script_path.trim_prefix("res://") + ".gdc");
++}
++
+ Error GDScriptParser::parse_binary(const Vector<uint8_t> &p_binary, const String &p_script_path) {
+ 	GDScriptTokenizerBuffer *buffer_tokenizer = memnew(GDScriptTokenizerBuffer);
+ 	Error err = buffer_tokenizer->set_code_buffer(p_binary);
+diff --git a/modules/gdscript/gdscript_parser.h b/modules/gdscript/gdscript_parser.h
+index a30902f..c5b851b 100644
+--- a/modules/gdscript/gdscript_parser.h
++++ b/modules/gdscript/gdscript_parser.h
+@@ -1686,6 +1686,7 @@ private:
+ 
+ public:
+ 	Error parse(const String &p_source_code, const String &p_script_path, bool p_for_completion, bool p_parse_body = true);
++	static String ember_compiled_path(const String &p_script_path, bool p_for_export = false);
+ 	Error parse_binary(const Vector<uint8_t> &p_binary, const String &p_script_path);
+ 	ClassNode *get_tree() const { return head; }
+ 	bool is_tool() const { return _is_tool; }
+diff --git a/modules/gdscript/gdscript_resource_format.cpp b/modules/gdscript/gdscript_resource_format.cpp
+index 70d3506..674637d 100644
+--- a/modules/gdscript/gdscript_resource_format.cpp
++++ b/modules/gdscript/gdscript_resource_format.cpp
+@@ -61,6 +61,7 @@ Ref<Resource> ResourceFormatLoaderGDScript::load(const String &p_path, const Str
+ void ResourceFormatLoaderGDScript::get_recognized_extensions(List<String> *p_extensions) const {
+ 	p_extensions->push_back("gd");
+ 	p_extensions->push_back("gdc");
++	p_extensions->push_back("ember");
+ }
+ 
+ bool ResourceFormatLoaderGDScript::handles_type(const String &p_type) const {
+@@ -69,7 +70,7 @@ bool ResourceFormatLoaderGDScript::handles_type(const String &p_type) const {
+ 
+ String ResourceFormatLoaderGDScript::get_resource_type(const String &p_path) const {
+ 	String el = p_path.get_extension().to_lower();
+-	if (el == "gd" || el == "gdc") {
++	if (el == "gd" || el == "gdc" || el == "ember") {
+ 		return "GDScript";
+ 	}
+ 	return "";
+diff --git a/modules/gdscript/register_types.cpp b/modules/gdscript/register_types.cpp
+index d1ed8f9..fd98158 100644
+--- a/modules/gdscript/register_types.cpp
++++ b/modules/gdscript/register_types.cpp
+@@ -53,6 +53,7 @@
+ #include "tests/test_gdscript.h"
+ #endif
+ 
++#include "core/config/project_settings.h"
+ #include "core/io/file_access.h"
+ #include "core/io/resource_loader.h"
+ #include "core/io/resource_saver.h"
+@@ -95,9 +96,24 @@ protected:
+ 		if (preset.is_valid()) {
+ 			script_mode = preset->get_script_export_mode();
+ 		}
++
++		// What every Ember script uses. It is no resource of the project, so nothing else would export it.
++		const String ember_runtime = ProjectSettings::get_singleton()->get_project_data_path().path_join("ember/runtime.gdc");
++		if (FileAccess::exists(ember_runtime)) {
++			add_file(ember_runtime, FileAccess::get_file_as_bytes(ember_runtime), false);
++		}
+ 	}
+ 
+ 	virtual void _export_file(const String &p_path, const String &p_type, const HashSet<String> &p_features) override {
++		if (p_path.has_extension("ember")) {
++			const String compiled = GDScriptParser::ember_compiled_path(p_path, true);
++			if (FileAccess::exists(compiled)) {
++				add_file(p_path + ".gdc", FileAccess::get_file_as_bytes(compiled), true);
++			} else {
++				get_export_platform()->add_message(EditorExportPlatform::EXPORT_MESSAGE_ERROR, "Ember", vformat("\"%s\" has not been compiled.", p_path));
++			}
++			return;
++		}
+ 		if (p_path.get_extension() != "gd" || script_mode == EditorExportPreset::MODE_SCRIPT_TEXT) {
+ 			return;
+ 		}

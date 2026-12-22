@@ -1,0 +1,25 @@
+class Player : CharacterBody3D
+
+signal hurt(int health);
+signal coins_changed(int coins);
+
+[Export] float speed = 5.0;
+
+int health = 100 stays 0 to 100;
+int coins = 0;
+
+void physics_process() {
+    Vector2 input = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down");
+    velocity = Vector3(input.x, 0, input.y) * speed;
+    move_and_slide();
+}
+
+void add_coins(int amount) {
+    coins += amount;
+    coins_changed.emit(coins);
+}
+
+void take_damage(int amount) {
+    health -= amount;
+    hurt.emit(health);
+}

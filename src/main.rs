@@ -1,0 +1,70 @@
+//! `ember check <game folder>`: every mistake in the project.
+//! `ember build <game folder>`: the same, and writes the compiled scripts when there are no errors.
+
+use ember::check::{self, Checked};
+use ember::godot::Godot;
+use ember::project::Project;
+use ember::source::Level;
+use std::path::Path;
+use std::process::ExitCode;
+
+const USAGE: &str = "\
+ember check <game folder>   finds mistakes in every script
+ember build <game folder>   finds mistakes, then compiles the scripts";
+
+fn main() -> ExitCode {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let words: Vec<&str> = arguments.iter().map(|a| a.as_str()).collect();
+    let (build, folder) = match words[..] {
+        ["check", folder] => (false, folder),
+        ["build", folder] => (true, folder),
+        _ => {
+            eprintln!("{USAGE}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match run(Path::new(folder), build) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Gives false when the project has errors.
+fn run(folder: &Path, build: bool) -> Result<bool, String> {
+    let project = Project::load(folder)?;
+    let godot = Godot::load();
+    let checked = check::check(&project, &godot);
+    show(&checked);
+    if checked.problems.has_errors() {
+        return Ok(false);
+    }
+    if build {
+        ember::emit::build(&checked, folder)?;
+    }
+    Ok(true)
+}
+
+fn show(checked: &Checked) {
+    let (mut errors, mut warnings) = (0, 0);
+    for (source, problems) in checked.world.project.sources.iter().zip(&checked.problems.files) {
+        for problem in problems {
+            let level = match problem.level {
+                Level::Error => {
+                    errors += 1;
+                    "error  "
+                }
+                Level::Warning(_) => {
+                    warnings += 1;
+                    "warning"
+                }
+            };
+            let place = source.path.trim_start_matches("res://");
+            println!("{place}:{}  {level}  {}", source.lines.line(problem.span.start), problem.message);
+        }
+    }
+    println!("{} scripts, {errors} errors, {warnings} warnings", checked.world.project.sources.len());
+}
