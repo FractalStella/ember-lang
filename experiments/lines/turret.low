@@ -1,0 +1,28 @@
+ 1| class_name Turret
+ 1| extends Node2D
+  | class __shared_in_lambda:
+24| 	var hits: int = 0
+ 3| @export_range(0, 100) var damage: int = 5
+ 4| var target: Node2D
+ 6| func add_up(count: int) -> int:
+ 7| 	var total: int = 0
+ 8| 	for i: int in count:
+ 9| 		total += i * damage
+11| 	return total
+14| func null_call() -> void:
+15| 	print("aim")
+16| 	target.rotate(1.0)
+19| func divide(by: int) -> int:
+20| 	return damage / by
+23| func in_lambda() -> void:
+24| 	var __s := __shared_in_lambda.new()
+25| 	var hit: Callable = func() -> void:
+26| 		__s.hits += 1
+27| 		target.rotate(1.0)
+29| 	hit.call()
+30| 	print("hits: ", __s.hits)
+33| func show_stack() -> void:
+34| 	print_stack()
+37| func after_await() -> void:
+38| 	await get_tree().create_timer(0.05, false).timeout
+42| 	target.rotate(1.0)

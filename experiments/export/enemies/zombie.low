@@ -1,0 +1,10 @@
+ 1| class_name Zombie
+ 1| extends Enemy
+ 3| signal bitten(damage: int)
+ 4| var prey: Node2D
+ 6| func bite() -> int:
+ 7| 	var damage: int = super.bite() * 2
+ 8| 	bitten.emit(damage)
+ 9| 	return damage
+12| func crash() -> void:
+13| 	prey.rotate(1.0)

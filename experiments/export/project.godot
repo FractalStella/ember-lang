@@ -1,0 +1,11 @@
+config_version=5
+
+[application]
+config/name="Ember export"
+run/main_scene="res://main.tscn"
+
+[debug]
+settings/gdscript/always_track_call_stacks=true
+
+[rendering]
+renderer/rendering_method="gl_compatibility"

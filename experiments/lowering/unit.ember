@@ -1,0 +1,24 @@
+class Unit : Node2D
+
+string log = "";
+Label bar = $Bar;
+
+[Export] int health = 100 {
+    set {
+        health = clampi(value, 0, 100);
+        bar.text = $"{health}";
+        log += $"set {health}, ";
+    }
+}
+
+[Export] Color tint = Color.WHITE {
+    set {
+        tint = value;
+        $Bar.modulate = value;
+        log += "tint, ";
+    }
+}
+
+void ready() {
+    log += "ready, ";
+}

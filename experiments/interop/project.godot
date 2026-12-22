@@ -1,0 +1,11 @@
+config_version=5
+
+[application]
+config/name="Ember interop"
+run/main_scene="res://main.tscn"
+
+[autoload]
+Score="*res://score.ember"
+
+[editor_plugins]
+enabled=PackedStringArray("res://addons/probe/plugin.cfg")

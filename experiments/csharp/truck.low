@@ -1,0 +1,20 @@
+ 1| class_name Truck
+ 1| extends Node2D
+ 3| var fuel: int = 10
+ 4| var trips: int = 0
+ 5| signal empty(trips: int)
+ 7| func drive(cost: int) -> int:
+ 8| 	trips += 1
+ 9| 	fuel -= cost
+10| 	if fuel <= 0:
+10| 		empty.emit(trips)
+11| 	return fuel
+14| func _ready() -> void:
+15| 	var tank: Tank = $Tank
+16| 	tank.Hit.connect(func(damage: int) -> void: print("Ember hears the C# signal: ", damage))
+17| 	print("Ember calls C#: ", tank.Shoot(4), ", armor ", tank.Armor)
+18| 	var other: Node = Tank.new()
+19| 	print("is Tank: ", other is Tank)
+20| 	other.free()
+21| 	tank.Use(self)
+22| 	get_tree().quit()

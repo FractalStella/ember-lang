@@ -1,0 +1,14 @@
+class Zombie : Enemy
+
+signal bitten(int damage);
+Node2D? prey;
+
+override int bite() {
+    int damage = base.bite() * 2;
+    bitten.emit(damage);
+    return damage;
+}
+
+void crash() {
+    prey.rotate(1.0);
+}

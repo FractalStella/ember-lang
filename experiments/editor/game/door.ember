@@ -1,0 +1,5 @@
+class Door : Node2D
+
+void open() {
+    creak();
+}

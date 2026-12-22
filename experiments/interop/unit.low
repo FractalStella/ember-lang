@@ -1,0 +1,34 @@
+ 1| class_name Unit
+ 1| extends Node2D
+  | var __Unit_ready := false
+  | var __Unit_late: Array[StringName] = []
+ 3| var log: String = ""
+ 4| @onready var bar: Label = $Bar
+ 6| @export var health: int = 100:
+ 7| 	set(value):
+ 7| 		if not __Unit_ready:
+ 7| 			health = value
+ 7| 			__Unit_late.erase(&"health")
+ 7| 			__Unit_late.append(&"health")
+ 7| 			return
+ 8| 		health = clampi(value, 0, 100)
+ 9| 		bar.text = "%s" % health
+10| 		log += "set %s, " % health
+14| @export var tint: Color = Color.WHITE:
+15| 	set(value):
+15| 		if not __Unit_ready:
+15| 			tint = value
+15| 			__Unit_late.erase(&"tint")
+15| 			__Unit_late.append(&"tint")
+15| 			return
+16| 		tint = value
+17| 		$Bar.modulate = value
+18| 		log += "tint, "
+  | @onready var __Unit_flushed: bool = __Unit_flush()
+  | func __Unit_flush() -> bool:
+  | 	__Unit_ready = true
+  | 	for __name: StringName in __Unit_late:
+  | 		set(__name, get(__name))
+  | 	return true
+22| func _ready() -> void:
+23| 	log += "ready, "

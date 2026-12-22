@@ -1,0 +1,20 @@
+class Weapon : Item
+
+const int MAX = 12;
+enum Kind { Blade, Bow }
+Kind kind = Kind.Bow;
+Holder? holder;
+signal swung(int damage);
+
+class Edge {
+    int sharpness = 4;
+}
+
+Edge edge = new Edge();
+
+override int damage() {
+    Score.points += 1;
+    int total = base.damage() + edge.sharpness;
+    swung.emit(total);
+    return total;
+}

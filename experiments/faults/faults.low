@@ -1,0 +1,48 @@
+ 1| class_name Faults
+ 1| extends RefCounted
+ 3| var body: Node2D
+ 4| var zero: int = 0
+ 5| var list: Array[int] = [1, 2]
+ 7| func null_call() -> String:
+ 8| 	body.rotate(1.0)
+ 9| 	return "function went on"
+12| func null_field() -> String:
+13| 	body.rotation = 1.0
+14| 	return "function went on"
+17| func freed_call() -> String:
+18| 	body = Node2D.new()
+19| 	body.free()
+20| 	body.rotate(1.0)
+21| 	return "function went on"
+24| func divide() -> String:
+25| 	var x: int = 5 / zero
+26| 	return "function went on with %s" % x
+29| func past_the_end() -> String:
+30| 	var x: int = list[7]
+31| 	return "function went on with %s" % x
+35| func checked_null_call() -> String:
+36| 	if not is_instance_valid(body):
+36| 		push_error("body is null")
+36| 		return ""
+36| 	body.rotate(1.0)
+37| 	return "function went on"
+40| func cost() -> String:
+40| 	body = Node2D.new()
+40| 	var start: int = Time.get_ticks_usec()
+40| 	for i: int in 1000000:
+40| 		body.rotate(0.0)
+40| 	var plain: int = Time.get_ticks_usec() - start
+40| 	start = Time.get_ticks_usec()
+40| 	for i: int in 1000000:
+40| 		if not is_instance_valid(body):
+40| 			return ""
+40| 		body.rotate(0.0)
+40| 	var valid: int = Time.get_ticks_usec() - start
+40| 	start = Time.get_ticks_usec()
+40| 	for i: int in 1000000:
+40| 		if body == null:
+40| 			return ""
+40| 		body.rotate(0.0)
+40| 	var null_check: int = Time.get_ticks_usec() - start
+40| 	body.free()
+40| 	return "1M calls: plain %d ms, is_instance_valid %d ms, == null %d ms" % [plain / 1000, valid / 1000, null_check / 1000]

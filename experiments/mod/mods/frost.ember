@@ -1,0 +1,3 @@
+class Frost : Zombie
+
+override int bite() => base.bite() + 1000;
