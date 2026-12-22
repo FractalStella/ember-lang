@@ -4,14 +4,33 @@ signal hurt(int health);
 signal coins_changed(int coins);
 
 [Export] float speed = 5.0;
+[Export] int strength = 25;
+
+AnimationPlayer anim = $Anim;
 
 int health = 100 stays 0 to 100;
 int coins = 0;
 
-void physics_process() {
-    Vector2 input = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down");
-    velocity = Vector3(input.x, 0, input.y) * speed;
-    move_and_slide();
+void ready() => go Alive;
+
+state Alive {
+    void physics_process() {
+        Vector2 input = Input.get_vector("move_left", "move_right", "move_up", "move_down");
+        velocity = Vector3(input.x, 0, input.y) * speed;
+        move_and_slide();
+        if (Input.is_action_just_pressed("punch")) punch();
+    }
+}
+
+state Dead {
+    void enter() => anim.play("die");
+}
+
+void punch() {
+    cooldown 0.4s;
+    anim.play("punch");
+    Zombie[] near = find_all(Zombie).where(z => z.global_position.distance_to(global_position) < 2.2);
+    for (Zombie zombie in near) zombie.take_damage(strength);
 }
 
 void add_coins(int amount) {
@@ -20,6 +39,8 @@ void add_coins(int amount) {
 }
 
 void take_damage(int amount) {
+    if (state == Dead) return;
     health -= amount;
     hurt.emit(health);
+    if (health == 0) go Dead;
 }

@@ -1,0 +1,266 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game.ember" id="1"]
+[ext_resource type="PackedScene" path="res://player.tscn" id="2"]
+[ext_resource type="PackedScene" path="res://coin.tscn" id="3"]
+[ext_resource type="PackedScene" path="res://zombie.tscn" id="4"]
+[ext_resource type="Script" path="res://follow.gd" id="5"]
+[ext_resource type="Script" path="res://touch.ember" id="6"]
+
+[sub_resource type="StandardMaterial3D" id="grass"]
+albedo_color = Color(0.36, 0.56, 0.33, 1)
+roughness = 0.8
+
+[sub_resource type="StandardMaterial3D" id="wood"]
+albedo_color = Color(0.62, 0.43, 0.26, 1)
+roughness = 0.8
+
+[sub_resource type="StandardMaterial3D" id="stone"]
+albedo_color = Color(0.55, 0.57, 0.62, 1)
+roughness = 0.8
+
+[sub_resource type="BoxMesh" id="floor"]
+material = SubResource("grass")
+size = Vector3(22, 0.5, 22)
+[sub_resource type="BoxMesh" id="crate"]
+material = SubResource("wood")
+size = Vector3(1.5, 1.5, 1.5)
+[sub_resource type="BoxMesh" id="wall"]
+material = SubResource("stone")
+size = Vector3(22.6, 1.0, 0.6)
+
+[sub_resource type="BoxShape3D" id="floor_shape"]
+size = Vector3(22, 0.5, 22)
+
+[sub_resource type="BoxShape3D" id="crate_shape"]
+size = Vector3(1.5, 1.5, 1.5)
+
+[sub_resource type="BoxShape3D" id="wall_shape"]
+size = Vector3(22.6, 1, 0.6)
+
+[sub_resource type="NavigationMesh" id="nav"]
+geometry_parsed_geometry_type = 1
+agent_radius = 0.5
+agent_height = 1.75
+
+[sub_resource type="ProceduralSkyMaterial" id="sky_look"]
+sky_top_color = Color(0.32, 0.5, 0.78, 1)
+sky_horizon_color = Color(0.75, 0.82, 0.9, 1)
+ground_bottom_color = Color(0.3, 0.35, 0.4, 1)
+ground_horizon_color = Color(0.75, 0.82, 0.9, 1)
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("sky_look")
+
+[sub_resource type="Environment" id="env"]
+background_mode = 1
+background_color = Color(0.13, 0.16, 0.2, 1)
+sky = SubResource("sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.75, 0.82, 0.95, 1)
+ambient_light_energy = 0.35
+tonemap_mode = 0
+
+[sub_resource type="StyleBoxFlat" id="bar_back"]
+bg_color = Color(0, 0, 0, 0.45)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="bar_fill"]
+bg_color = Color(0.86, 0.27, 0.3, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[node name="Game" type="Node3D"]
+script = ExtResource("1")
+coin_scene = ExtResource("3")
+zombie_scene = ExtResource("4")
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-55, 40, 0)
+light_color = Color(1, 0.95, 0.85, 1)
+light_energy = 0.7
+shadow_enabled = true
+
+[node name="Ground" type="NavigationRegion3D" parent="."]
+navigation_mesh = SubResource("nav")
+
+[node name="Floor" type="StaticBody3D" parent="Ground"]
+position = Vector3(0, -0.25, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Ground/Floor"]
+mesh = SubResource("floor")
+
+[node name="Shape" type="CollisionShape3D" parent="Ground/Floor"]
+shape = SubResource("floor_shape")
+
+[node name="Crates" type="Node3D" parent="Ground"]
+
+[node name="Crate1" type="StaticBody3D" parent="Ground/Crates"]
+position = Vector3(4, 0.75, 4)
+rotation_degrees = Vector3(0, 0, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Ground/Crates/Crate1"]
+mesh = SubResource("crate")
+
+[node name="Shape" type="CollisionShape3D" parent="Ground/Crates/Crate1"]
+shape = SubResource("crate_shape")
+
+[node name="Crate2" type="StaticBody3D" parent="Ground/Crates"]
+position = Vector3(-4, 0.75, 3)
+rotation_degrees = Vector3(0, 23, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Ground/Crates/Crate2"]
+mesh = SubResource("crate")
+
+[node name="Shape" type="CollisionShape3D" parent="Ground/Crates/Crate2"]
+shape = SubResource("crate_shape")
+
+[node name="Crate3" type="StaticBody3D" parent="Ground/Crates"]
+position = Vector3(3, 0.75, -5)
+rotation_degrees = Vector3(0, 46, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Ground/Crates/Crate3"]
+mesh = SubResource("crate")
+
+[node name="Shape" type="CollisionShape3D" parent="Ground/Crates/Crate3"]
+shape = SubResource("crate_shape")
+
+[node name="Crate4" type="StaticBody3D" parent="Ground/Crates"]
+position = Vector3(-5, 0.75, -2.5)
+rotation_degrees = Vector3(0, 9, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Ground/Crates/Crate4"]
+mesh = SubResource("crate")
+
+[node name="Shape" type="CollisionShape3D" parent="Ground/Crates/Crate4"]
+shape = SubResource("crate_shape")
+
+[node name="Crate5" type="StaticBody3D" parent="Ground/Crates"]
+position = Vector3(0, 0.75, -8)
+rotation_degrees = Vector3(0, 32, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Ground/Crates/Crate5"]
+mesh = SubResource("crate")
+
+[node name="Shape" type="CollisionShape3D" parent="Ground/Crates/Crate5"]
+shape = SubResource("crate_shape")
+
+[node name="Crate6" type="StaticBody3D" parent="Ground/Crates"]
+position = Vector3(7.5, 0.75, -1)
+rotation_degrees = Vector3(0, 55, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Ground/Crates/Crate6"]
+mesh = SubResource("crate")
+
+[node name="Shape" type="CollisionShape3D" parent="Ground/Crates/Crate6"]
+shape = SubResource("crate_shape")
+
+[node name="Crate7" type="StaticBody3D" parent="Ground/Crates"]
+position = Vector3(-8, 0.75, 7)
+rotation_degrees = Vector3(0, 18, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Ground/Crates/Crate7"]
+mesh = SubResource("crate")
+
+[node name="Shape" type="CollisionShape3D" parent="Ground/Crates/Crate7"]
+shape = SubResource("crate_shape")
+
+[node name="Wall1" type="StaticBody3D" parent="Ground"]
+position = Vector3(0, 0.5, -11)
+rotation_degrees = Vector3(0, 0, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Ground/Wall1"]
+mesh = SubResource("wall")
+
+[node name="Shape" type="CollisionShape3D" parent="Ground/Wall1"]
+shape = SubResource("wall_shape")
+
+[node name="Wall2" type="StaticBody3D" parent="Ground"]
+position = Vector3(0, 0.5, 11)
+rotation_degrees = Vector3(0, 0, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Ground/Wall2"]
+mesh = SubResource("wall")
+
+[node name="Shape" type="CollisionShape3D" parent="Ground/Wall2"]
+shape = SubResource("wall_shape")
+
+[node name="Wall3" type="StaticBody3D" parent="Ground"]
+position = Vector3(-11, 0.5, 0)
+rotation_degrees = Vector3(0, 90, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Ground/Wall3"]
+mesh = SubResource("wall")
+
+[node name="Shape" type="CollisionShape3D" parent="Ground/Wall3"]
+shape = SubResource("wall_shape")
+
+[node name="Wall4" type="StaticBody3D" parent="Ground"]
+position = Vector3(11, 0.5, 0)
+rotation_degrees = Vector3(0, 90, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Ground/Wall4"]
+mesh = SubResource("wall")
+
+[node name="Shape" type="CollisionShape3D" parent="Ground/Wall4"]
+shape = SubResource("wall_shape")
+
+[node name="Player" parent="." instance=ExtResource("2")]
+
+[node name="Camera" type="Camera3D" parent="." node_paths=PackedStringArray("target")]
+position = Vector3(0, 11, 9)
+rotation_degrees = Vector3(-52, 0, 0)
+fov = 55.0
+script = ExtResource("5")
+target = NodePath("../Player")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Flash" type="ColorRect" parent="HUD"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+modulate = Color(1, 1, 1, 0)
+color = Color(0.85, 0.1, 0.1, 1)
+
+[node name="Coins" type="Label" parent="HUD"]
+offset_left = 28.0
+offset_top = 20.0
+offset_right = 400.0
+offset_bottom = 60.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.7)
+theme_override_constants/outline_size = 8
+theme_override_font_sizes/font_size = 30
+text = "0 of 8 coins"
+
+[node name="Health" type="ProgressBar" parent="HUD"]
+offset_left = 28.0
+offset_top = 70.0
+offset_right = 328.0
+offset_bottom = 94.0
+show_percentage = false
+value = 100.0
+theme_override_styles/background = SubResource("bar_back")
+theme_override_styles/fill = SubResource("bar_fill")
+
+[node name="Message" type="Label" parent="HUD"]
+anchor_left = 0.0
+anchor_right = 1.0
+anchor_top = 0.75
+anchor_bottom = 0.75
+offset_bottom = 60.0
+horizontal_alignment = 1
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.7)
+theme_override_constants/outline_size = 8
+theme_override_font_sizes/font_size = 36
+
+[node name="Touch" type="Node" parent="."]
+script = ExtResource("6")

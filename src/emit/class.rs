@@ -205,9 +205,6 @@ impl<'p> Maker<'_, 'p> {
     fn field(&mut self, id: ClassId, member: &Member, field: &'p Field) {
         self.at(member.span);
         let Some(ty) = self.notes.locals.get(&field.id).map(|l| l.ty.clone()) else { return };
-        for tag in &member.tags {
-            self.tag(tag, field, &ty);
-        }
         let name = word(&field.name.text);
         let written = self.type_ref(&ty);
         let modifiers = &member.modifiers;
@@ -222,12 +219,16 @@ impl<'p> Maker<'_, 'p> {
         let value = value.map(|v| format!(" = {v}")).unwrap_or_default();
         let has_limit = field.stays.is_some();
         let is_limit = self.plan.limits.contains(&(id, field.name.text.clone()));
-        if field.get.is_none() && field.set.is_none() && !has_limit && !is_limit {
-            return self.push(format!("{start} {name}: {written}{value}"));
-        }
         let waits_for_ready = field.set.as_ref().is_some_and(|s| self.set_needs_ready(id, &s.body)) && !modifiers.is_static;
         if waits_for_ready {
             self.push(format!("var __late_{} := false", field.name.text));
+        }
+        // They belong to the line right below them.
+        for tag in &member.tags {
+            self.tag(tag, field, &ty);
+        }
+        if field.get.is_none() && field.set.is_none() && !has_limit && !is_limit {
+            return self.push(format!("{start} {name}: {written}{value}"));
         }
         self.push(format!("{start} {name}: {written}{value}:"));
         self.deeper(|m| {
