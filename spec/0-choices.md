@@ -1,8 +1,6 @@
-# 0. Please decide
+# 0. How the gaps were filled
 
-These are the places where the design had a gap and I picked an answer. **Everything else in the spec was already agreed.**
-
-If you say nothing about a number, it stays as written here.
+The design left some gaps. These are the answers picked for them, **approved with the rest of the spec on 2026-12-22.** The other pages point here with marks like **[P1]**.
 
 ## The ones that matter
 

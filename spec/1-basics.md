@@ -1,6 +1,6 @@
 # 1. Basics
 
-**[P1]**-style marks point to [the list of proposals](0-please-decide.md). Everything without a mark was agreed.
+Marks like **[P1]** point to [the answers that filled gaps in the design](0-choices.md).
 
 ## A file
 

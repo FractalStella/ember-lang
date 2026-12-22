@@ -21,14 +21,13 @@ void collect(Player player) {
 }
 ```
 
-**Status:** the spec is waiting for approval. There is no compiler yet.
+**Status:** the spec was approved on 2026-12-22. There is no compiler yet.
 
 ## The spec
 
-Start with **[0. Please decide](spec/0-please-decide.md)**: the few answers that weren't agreed yet.
-
 | Page | About |
 |---|---|
+| [0. How the gaps were filled](spec/0-choices.md) | the main choices, each with a snippet |
 | [1. Basics](spec/1-basics.md) | files, names, types, text, operators |
 | [2. Functions, choices, loops](spec/2-code.md) | also `await`, small functions and LINQ |
 | [3. Classes](spec/3-classes.md) | fields, constructors, interfaces, Godot's functions, signals |
