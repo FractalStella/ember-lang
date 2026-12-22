@@ -3,7 +3,9 @@
 mod find;
 mod fixes;
 mod format;
+mod half_written;
 mod look;
+mod server;
 mod suggest;
 
 use ember::check;
