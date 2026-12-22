@@ -1,0 +1,117 @@
+class Times : Node3D
+
+string log = "";
+int beats = 0;
+int shots = 0;
+int score = 0;
+
+signal finished(int amount, string who);
+
+void same(string what, Variant got, Variant wanted) => Tester.same($"times {what}", got, wanted);
+
+when Score.changed(points) => score = points;
+when finished(amount) => log += $"f{amount} ";
+when $Button.pressed => log += "pressed ";
+when $Nothing?.pressed => log += "never ";
+
+every 0.1s beats += 1;
+after 0.05s log += "class ";
+
+void run() {
+    Score.add(5);
+    same("when autoload", score, 5);
+    finished.emit(3, "me");
+    $Button.pressed.emit();
+    same("when", log, "f3 pressed ");
+    await 0.3s;
+    same("after in the class", log, "f3 pressed class ");
+    same("every", beats >= 2 and beats <= 3, true);
+    log = "";
+    after 0.1s log += "late ";
+    log += "now ";
+    await 0.2s;
+    same("after", log, "now late ");
+    for (int i in 3) shoot();
+    same("cooldown", shots, 1);
+    await 0.15s;
+    shoot();
+    same("cooldown over", shots, 2);
+    same("cooldown else", $"{try_shoot()} {try_shoot()}", "true false");
+    await countdown();
+    await tweens();
+    await gone();
+    await functions();
+}
+
+void shoot() {
+    cooldown 0.1s;
+    shots += 1;
+}
+
+bool try_shoot() {
+    cooldown 1s else return false;
+    return true;
+}
+
+void countdown() {
+    int left = 3;
+    int rounds = 0;
+    every 0.02s {
+        rounds += 1;
+        if (rounds == 1) return;
+        left -= 1;
+        if (left == 0) break;
+    }
+    await 0.4s;
+    same("every stops", $"{left} {rounds}", "0 4");
+}
+
+void tweens() {
+    position = Vector3.ZERO;
+    await tween position.y to 3.0 in 0.1s;
+    same("tween", position.y, 3.0);
+    tween position.y to 10.0 in 0.3s;
+    await 0.05s;
+    tween position.y to 0.0 in 0.05s with bounce;
+    await 0.4s;
+    same("newer tween wins", position.y, 0.0);
+    log = "";
+    overtaken();
+    await 0.02s;
+    tween position.x to 0.0 in 0.02s;
+    await 0.2s;
+    same("overtaken ends", log, "");
+}
+
+void overtaken() {
+    await tween position.x to 5.0 in 0.1s;
+    log += "not this ";
+}
+
+void gone() {
+    Timer other = new Timer();
+    log = "";
+    after 0.05s log += $"{other.wait_time} ";
+    other.free();
+    await 0.1s;
+    same("skipped when gone", log, "");
+    Timer[] timers = [new Timer(), new Timer(), new Timer()];
+    timers[1].free();
+    int living = 0;
+    for (Timer timer in timers) living += 1;
+    same("loops skip the gone", living, 2);
+    same("linq too", timers.count(), 2);
+    for (Timer timer in timers) timer.free();
+}
+
+int slow_double(int n) {
+    await 0.02s;
+    return n * 2;
+}
+
+void functions() {
+    int got = await slow_double(4);
+    same("await a value", got + await slow_double(1), 10);
+    await next_frame();
+    await next_physics_frame();
+}

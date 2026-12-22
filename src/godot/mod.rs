@@ -16,6 +16,8 @@ pub struct Parameter {
     pub name: Rc<str>,
     pub ty: Type,
     pub optional: bool,
+    /// What it is when it's left out, as GDScript. `None` when that isn't known.
+    pub default: Option<Rc<str>>,
 }
 
 #[derive(Clone, Debug, Default)]

@@ -1,0 +1,19 @@
+class Interop : Node
+
+void same(string what, Variant got, Variant wanted) => Tester.same($"interop {what}", got, wanted);
+
+void run() {
+    int seen = 0;
+    GdEnemy enemy = new GdEnemy();
+    enemy.hurt.connect(amount => seen += amount);
+    same("call", enemy.take_damage(10), 90);
+    same("signal", seen, 10);
+    same("static", GdEnemy.kinds().size(), 2);
+    enemy.anything = 5;
+    same("untyped", enemy.anything as int ?? 0, 5);
+    Ogre ogre = new Ogre();
+    same("built on gdscript", ogre.take_damage(10), 95);
+    same("no name", ogre.loose(), 6);
+    enemy.free();
+    ogre.free();
+}

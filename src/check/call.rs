@@ -38,7 +38,7 @@ impl Checker<'_, '_> {
                 return result;
             }
         }
-        let safe = matches!(&function.kind, ValueKind::Member { safe: true, .. });
+        let safe = super::member::chain(function) == Some(true);
         let result = match &ty {
             Type::Function(signature) => self.call_function(value, function, signature, used.as_ref(), arguments, expected, is_awaited, is_statement),
             Type::Name(inner) => self.make(value, function, inner, arguments),
@@ -126,6 +126,7 @@ impl Checker<'_, '_> {
                 name: names.as_ref().and_then(|n| n.get(i)).map_or_else(|| format!("value {}", i + 1).as_str().into(), |p| p.name.clone()),
                 ty: ty.clone(),
                 optional: i >= signature.needed,
+                default: names.as_ref().and_then(|n| n.get(i)).and_then(|p| p.default.clone()),
             })
             .collect();
         let is_global = matches!(used, Some(Use::Global(_)));
@@ -292,6 +293,11 @@ impl Checker<'_, '_> {
             let span = if value.span.text(&self.world.project.sources[self.file].text).contains('\n') { span } else { value.span };
             self.error(span, format!("{name} needs {}", missing.join(" and ")));
         }
+        // Godot has no names for values, so everything before the last one has to be filled in.
+        let last = filled.iter().rposition(|f| f.is_some()).unwrap_or(0);
+        for (parameter, _) in parameters.iter().zip(&filled).take(last).filter(|(p, f)| f.is_none() && p.optional && p.default.is_none()) {
+            self.error(value.span, format!("give {} a value too", parameter.name));
+        }
         self.note().arguments.insert(value.id, filled);
     }
 
@@ -311,6 +317,7 @@ impl Checker<'_, '_> {
                         name: names.as_ref().and_then(|n| n.get(i)).map_or_else(|| "this".into(), |p| p.name.clone()),
                         ty: ty.clone(),
                         optional: false,
+                        default: None,
                     })
                     .collect();
                 if let Some(extra) = arguments.first().filter(|_| parameters.is_empty()) {
@@ -390,7 +397,7 @@ impl Checker<'_, '_> {
 
     fn callable_call(&mut self, value: &Value, called: &Signature, name: &str, arguments: &[Argument]) -> Type {
         let parameters: Vec<Parameter> = (called.parameters.iter().enumerate())
-            .map(|(i, ty)| Parameter { name: format!("value {}", i + 1).as_str().into(), ty: ty.clone(), optional: i >= called.needed })
+            .map(|(i, ty)| Parameter { name: format!("value {}", i + 1).as_str().into(), ty: ty.clone(), optional: i >= called.needed, default: None })
             .collect();
         if name == "call" {
             self.arguments(value, "this function", &parameters, false, arguments);
@@ -566,7 +573,7 @@ impl Checker<'_, '_> {
         let is_2d = arguments.first().is_some_and(|a| self.value(&a.value, None) == Type::Value("Vector2"));
         let vector = Type::Value(if is_2d { "Vector2" } else { "Vector3" });
         self.need_node(value.span, "cast_ray");
-        let parameter = |name: &str, ty: Type, optional| Parameter { name: name.into(), ty, optional };
+        let parameter = |name: &str, ty: Type, optional| Parameter { name: name.into(), ty, optional, default: Some("".into()) };
         let parameters = [
             parameter("from", vector.clone(), false),
             parameter("to", vector, false),

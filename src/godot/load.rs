@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! p position Vector3 [r]                a property, r when it can't be set
-//! f get_child(idx:int,all:bool=) Node c a function: s static, v called by Godot, c changes nothing, `=` optional
+//! f get_child(idx:int,all:bool=) Node c a function: s static, v called by Godot, c changes nothing, `=` what it is when left out
 //! s body_entered(body:Node3D)           a signal
 //! k ZERO Vector3                        a constant
 //! e Axis AXIS_X=0,AXIS_Y=1              an enum, or `b` for flags that combine
@@ -183,7 +183,8 @@ impl Godot {
             if default == Some("null") {
                 kind = kind.nullable();
             }
-            out.push(Parameter { name: name.into(), ty: kind, optional: default.is_some() });
+            let written = default.map(|d| d.replace('<', "(").replace('>', ")").replace('~', ",").replace('`', " ").into());
+            out.push(Parameter { name: name.into(), ty: kind, optional: default.is_some(), default: written });
         }
         (out.into(), open)
     }

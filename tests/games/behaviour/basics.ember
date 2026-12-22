@@ -1,0 +1,324 @@
+class Basics : Node
+
+enum Kind { Key, Food, Weapon = 7 }
+
+const int LIMIT = 3;
+const int[] PRIMES = [2, 3, 5];
+const Dictionary<string, int> PRICES = { "sword": 50, "bow": 80 };
+int calls = 0;
+int[][] grid = [[1, 2], [3, 4]];
+
+void run() {
+    numbers();
+    texts();
+    lists();
+    dictionaries();
+    enums();
+    choices();
+    loops();
+    small_functions();
+    linq();
+    nulls();
+    kinds();
+    order();
+}
+
+void same(string what, Variant got, Variant wanted) => Tester.same($"basics {what}", got, wanted);
+
+void numbers() {
+    float a = 5;
+    same("int to float", a, 5.0);
+    same("float to int", int(5.7), 5);
+    int half = 5 / 2; // ignore: whole_division
+    same("whole division", half, 2);
+    same("float division", 5 / 2.0, 2.5);
+    same("remainder", 7 % 3, 1);
+    float r = 7.5;
+    r %= 2;
+    same("float remainder", r, 1.5);
+    int n = 4;
+    n++;
+    n *= 3;
+    n -= 1;
+    n--;
+    same("change", n, 13);
+    same("bits", (6 & 3) | 8, 10);
+    same("shift", 1 << 4, 16);
+    same("clamp", clamp(15, 0, 10), 10);
+    same("max", max(1.5, 2), 2.0);
+    same("lerp", lerp(0.0, 10.0, 0.5), 5.0);
+    same("abs", abs(-3), 3);
+    float turn = 180deg;
+    same("degrees", is_equal_approx(turn, PI), true);
+    Vector3 v = Vector3(1, 2, 3);
+    v.y = 5;
+    v *= 2;
+    same("vector", v, Vector3(2, 10, 6));
+    int inside = 5 stays 0 to 10;
+    inside += 100;
+    same("local stays", inside, 10);
+    inside = -5; // ignore: out_of_limits
+    same("local stays low", inside, 0);
+}
+
+void texts() {
+    int minutes = 2;
+    float seconds = 5.4;
+    same("format", $"{minutes:00}:{seconds:00}", "02:05");
+    same("decimals", $"{seconds:0.00}", "5.40");
+    same("braces", $"{{not {minutes}}}", "{not 2}");
+    same("quotes", "say \"hi\"\n", "say \"hi\"" + "\n");
+    same("size", "hello".length(), 5);
+    same("contains", "ell" in "hello", true);
+    StringName name = "Bob";
+    string plain = name;
+    same("name", plain, "Bob");
+    string[] parts = "a,b,c".split(",");
+    same("split", parts.size(), 3);
+    same("letter", "hello"[1], "e");
+    same("unicode", "\u00e9", "é");
+}
+
+void lists() {
+    int[] numbers = [3, 1, 2];
+    numbers.append(9);
+    numbers.sort();
+    same("sorted", numbers, [1, 2, 3, 9]);
+    same("last", numbers[-1], 9);
+    same("in", 2 in numbers, true);
+    same("not in", 7 not in numbers, true);
+    grid[1][0] = 30;
+    same("grid", grid[1][0] + grid[0][1], 32);
+    float[] floats = [1, 2.5];
+    same("floats", floats[0], 1.0);
+    same("constant list", PRIMES[2] + LIMIT, 8);
+    int[] none = [];
+    same("empty", none.size(), 0);
+    PackedInt32Array packed = numbers;
+    same("packed", packed.size(), 4);
+}
+
+void dictionaries() {
+    Dictionary<string, int> prices = { "sword": 50, "bow": 80 };
+    prices["axe"] = 20;
+    int? maybe = prices.get("shield");
+    same("missing", maybe == null, true);
+    same("default", prices.get("shield", 7), 7);
+    int total = 0;
+    string names = "";
+    for (string name, int cost in prices) {
+        total += cost;
+        names += name;
+    }
+    same("pairs", $"{total} {names}", "150 swordbowaxe");
+    string[] keys = prices.keys();
+    same("keys", keys.size(), 3);
+    prices["axe"] += 5;
+    same("change", prices["axe"], 25);
+    same("constant", PRICES["bow"], 80);
+}
+
+void enums() {
+    Kind kind = Kind.Food;
+    same("number", int(kind), 1);
+    same("made", Kind(7) == Kind.Weapon, true);
+    same("shown", $"{kind}", "Food");
+    string all = "";
+    for (Kind k in Kind.values()) all += $"{k} ";
+    same("values", all, "Key Food Weapon ");
+    string label = switch (kind) {
+        Kind.Key => "key",
+        Kind.Food => "food",
+        Kind.Weapon => "weapon"
+    };
+    same("switch value", label, "food");
+}
+
+string name_of(int n) {
+    switch (n) {
+        1 => return "one";
+        2, 3 => return "few";
+        default => return "many";
+    }
+}
+
+string kind_name(Kind kind) {
+    switch (kind) {
+        Kind.Key => return "k";
+        Kind.Food => return "f";
+        Kind.Weapon => return "w";
+    }
+}
+
+void choices() {
+    same("switch", name_of(1) + name_of(3) + name_of(9), "onefewmany");
+    same("switch enum", kind_name(Kind.Weapon), "w");
+    bool alive = true;
+    same("choice", alive ? "yes" : "no", "yes");
+    int score = 7;
+    string grade = "";
+    if (score > 8) {
+        grade = "a";
+    } else if (score > 5) {
+        grade = "b";
+    } else {
+        grade = "c";
+    }
+    same("else if", grade, "b");
+    same("and or", (score > 5 and score < 6) or not alive, false);
+}
+
+void loops() {
+    int sum = 0;
+    for (int i in 5) sum += i;
+    for (int i in range(5, 10)) sum += i;
+    for (int i in range(10, 0, -5)) sum += i;
+    same("for", sum, 60);
+    int left = 10;
+    while (left > 0) {
+        left -= 1;
+        if (left % 2 == 0) continue;
+        if (left < 4) break;
+    }
+    same("while", left, 3);
+    // break leaves only the switch, continue the loop
+    int rounds = 0;
+    int after = 0;
+    for (int i in 4) {
+        rounds += 1;
+        switch (i) {
+            0 => {
+                if (rounds == 1) break;
+                rounds = 100;
+            }
+            1 => continue;
+            default => { }
+        }
+        after += 1;
+    }
+    same("break in switch", $"{rounds} {after}", "4 3");
+    for (float f in [1, 2]) same("float loop", typeof(f), TYPE_FLOAT);
+}
+
+int next_call() {
+    calls += 1;
+    return calls;
+}
+
+void small_functions() {
+    int hits = 0;
+    Action hit = () => hits++;
+    hit();
+    hit();
+    same("shared", hits, 2);
+    Func<int, bool> is_big = n => n > 10;
+    same("func", is_big(11), true);
+    Func<int, int> twice = n => {
+        int result = n * 2;
+        return result;
+    };
+    same("block", twice(4), 8);
+    Action<int> add = points => hits += points;
+    add(10);
+    same("parameter", hits, 12);
+    Action[] all = [];
+    for (int i in 3) all.append(() => hits += i);
+    for (Action a in all) a();
+    same("each its own", hits, 15);
+    int[] numbers = [3, 1, 2];
+    numbers.sort_custom((a, b) => a > b);
+    same("sort", numbers, [3, 2, 1]);
+    same("filter", numbers.filter(n => n > 1).size(), 2);
+}
+
+void linq() {
+    int[] n = [5, 3, 8, 3];
+    same("where", n.where(x => x > 3).size(), 2);
+    same("chain", n.where(x => x > 3).select(x => x * 2).sum(), 26);
+    string[] shown = n.select(x => $"<{x}>");
+    same("select", shown[2], "<8>");
+    same("order", n.order_by(x => x)[0], 3);
+    same("order down", n.order_by_descending(x => x)[0], 8);
+    same("first", n.first(x => x < 5), 3);
+    same("first or null", n.first_or_null(x => x > 50) == null, true);
+    same("any", n.any(x => x == 8), true);
+    same("any at all", n.any(), true);
+    same("all", n.all(x => x > 3), false);
+    same("count", n.count(x => x == 3), 2);
+    same("count of", n.count(3), 2);
+    same("sum", n.sum(), 19);
+    same("sum of", n.sum(x => x / 2.0), 9.5);
+    same("min", n.min_by(x => x) ?? 0, 3);
+    same("max", n.max_by(x => -x) ?? 0, 3);
+    same("take", n.take(2), [5, 3]);
+    same("skip", n.skip(2), [8, 3]);
+    same("distinct", n.distinct(), [5, 3, 8]);
+    Dictionary<bool, int[]> groups = n.group_by(x => x > 4);
+    same("groups", groups[true].size() + groups[false].size() * 10, 22);
+    Dictionary<int, int> by = n.distinct().to_dictionary(x => x * 10);
+    same("by key", by[80], 8);
+}
+
+void nulls() {
+    Timer? none = null;
+    same("skip", none?.wait_time ?? 7.0, 7.0);
+    none?.start();
+    same("chain", none?.get_parent().get_child_count() ?? -1, -1);
+    Timer timer = new Timer { wait_time = 3, one_shot = true };
+    none = timer;
+    same("there", none?.wait_time ?? 7.0, 3.0);
+    if (none != null) none.wait_time = 4;
+    same("known", timer.wait_time, 4.0);
+    Variant data = JSON.parse_string("{\"health\": 90, \"name\": \"Al\", \"half\": 0.5}");
+    same("json", data is Dictionary, true);
+    if (data is Dictionary) {
+        same("whole", data["health"] as int ?? 100, 90);
+        same("not whole", data["half"] as int ?? 100, 100);
+        same("text", data["name"] as string ?? "?", "Al");
+        same("not text", data["health"] as string ?? "?", "?");
+        same("as float", data["half"] as float ?? 1.0, 0.5);
+    }
+    same("gone", gone(timer), "gone false null");
+}
+
+string gone(Timer timer) {
+    timer.free();
+    Timer? copy = timer;
+    string text = timer == null ? "gone" : "there";
+    text += $" {timer is Timer} ";
+    text += copy == null ? "null" : "copy";
+    return text;
+}
+
+void kinds() {
+    Node thing = new Timer();
+    same("is", thing is Timer, true);
+    same("is not", thing is not Camera3D, true);
+    same("as", (thing as Camera3D) == null, true);
+    if (thing is Timer) {
+        thing.wait_time = 2;
+        same("used as", thing.wait_time, 2.0);
+    }
+    thing.free();
+}
+
+int[] seen(int[] list, int n) {
+    list.append(n);
+    return list;
+}
+
+// Things happen in the order they are written, also when one needs lines of its own.
+void order() {
+    calls = 0;
+    int a = next_call() * 100 + (calls == 1 ? next_call() : 0) * 10 + next_call();
+    same("order", a, 123);
+    int[] list = [];
+    Node? nobody = null;
+    int total = seen(list, 1).size() + (nobody?.get_child_count() ?? seen(list, 2).size()) + seen(list, 3).size();
+    same("order in lists", $"{total} {list}", "6 [1, 2, 3]");
+    calls = 0;
+    bool found = calls == 0 and (nobody?.get_child_count() ?? next_call()) == 1;
+    same("and", found, true);
+    found = calls == 0 and (nobody?.get_child_count() ?? next_call()) == 2;
+    same("and stops", calls, 1);
+}

@@ -410,6 +410,9 @@ impl Checker<'_, '_> {
             Some(world::Member { kind: Kind::Function(base), owner, access, .. }) => {
                 let owner_name = owner.map_or("", |o| world.class_name(o));
                 if base.only_in_states {
+                } else if in_state {
+                    // `override state` said it already.
+                    self.same_shape(name, info, &base, owner_name);
                 } else if owner.is_none_or(|o| world.script(o).is_none()) {
                     self.error(name.span, format!("{owner_name} already has {}", name.text));
                 } else if access == Access::Private && !m.is_override {

@@ -1,0 +1,13 @@
+config_version=5
+
+[application]
+config/name="Ember behaviour"
+run/main_scene="res://main.tscn"
+
+[autoload]
+Score="*res://score.ember"
+Tester="*res://tester.ember"
+
+[debug]
+gdscript/warnings/enable=false
+settings/gdscript/always_track_call_stacks=true

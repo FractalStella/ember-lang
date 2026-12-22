@@ -1,0 +1,10 @@
+using Loose = "res://unnamed.gd";
+
+class Ogre : GdEnemy
+
+override int take_damage(int amount) => base.take_damage(amount / 2); // ignore: whole_division
+
+int loose() {
+    Loose loose = new Loose();
+    return loose.twice(Loose.SIZE);
+}

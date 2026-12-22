@@ -51,6 +51,7 @@ class Clock:
 
 	# The running tweens by object and value, so a newer one on the same value can take over.
 	static var _tweens: Dictionary[int, Dictionary] = {}
+	static var _tidy_at := 32 # when there are this many, those of destroyed objects are thrown away
 
 
 	# Awaiting this ends a function for good, and with it every function that waits for it: the object that owns the
@@ -125,6 +126,11 @@ class Clock:
 		var wait := Wait.new()
 		if not is_instance_valid(object):
 			return never()
+		if _tweens.size() >= _tidy_at:
+			for id: int in _tweens.keys():
+				if not is_instance_id_valid(id):
+					_tweens.erase(id)
+			_tidy_at = maxi(32, _tweens.size() * 2)
 		var key := object.get_instance_id()
 		var name := String(path)
 		var running: Dictionary = _tweens.get_or_add(key, {})
@@ -138,8 +144,11 @@ class Clock:
 			made.bind_node(_node)
 		made.tween_property(object, path, to, length).set_trans(transition).set_ease(ease)
 		running[name] = made
+		# By its id: a tween that holds itself is never freed.
+		var id := made.get_instance_id()
 		made.finished.connect(func() -> void:
-			if _tweens.has(key) and _tweens[key].get(name) == made:
+			var last: Tween = _tweens.get(key, {}).get(name)
+			if last and last.get_instance_id() == id:
 				_tweens[key].erase(name)
 				if _tweens[key].is_empty():
 					_tweens.erase(key)

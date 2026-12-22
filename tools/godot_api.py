@@ -45,7 +45,8 @@ def parameters(function):
     for a in function.get("arguments", []):
         text = f"{a['name']}:{kind(a['type'])}"
         if "default_value" in a:
-            text += "=" + ("null" if a["default_value"] == "null" else "")
+            # Written without the characters that split a line.
+            text += "=" + a["default_value"].translate(str.maketrans("(), ", "<>~`"))
         out.append(text)
     if function.get("is_vararg"):
         out.append("...")
@@ -74,6 +75,9 @@ print("@ global")
 enums(API["global_enums"])
 for c in API["global_constants"]:
     print(f"k {c['name']} int")
+# Part of GDScript itself, so the list doesn't have them.
+for name in ["PI", "TAU", "INF", "NAN"]:
+    print(f"k {name} float")
 functions(API["utility_functions"], "f")
 for s in API["singletons"]:
     print(f"o {s['name']} {s['type']}")
@@ -105,3 +109,5 @@ for c in API["classes"]:
     for s in c.get("signals", []):
         print(f"s {s['name']}({parameters(s)})")
     functions(c.get("methods", []), "f")
+    if c["name"] == "Object":
+        print("f free() void")

@@ -61,7 +61,7 @@ index 3bb7b87..e213e57 100644
  		if (ref.is_null()) {
  			push_error(vformat(R"(Could not find script for class "%s".)", p_class_name), p_source);
 diff --git a/modules/gdscript/gdscript_parser.cpp b/modules/gdscript/gdscript_parser.cpp
-index fab86a2..59c83b4 100644
+index fab86a2..da4c08b 100644
 --- a/modules/gdscript/gdscript_parser.cpp
 +++ b/modules/gdscript/gdscript_parser.cpp
 @@ -34,6 +34,7 @@
@@ -72,7 +72,19 @@ index fab86a2..59c83b4 100644
  #include "core/io/resource_loader.h"
  #include "core/math/math_defs.h"
  #include "core/object/class_db.h"
-@@ -446,6 +447,21 @@ void GDScriptParser::set_last_completion_call_arg(int p_argument) {
+@@ -336,7 +337,10 @@ void GDScriptParser::apply_pending_warnings() {
+ }
+ 
+ void GDScriptParser::evaluate_warning_directory_rules_for_script_path() {
+-	is_script_ignoring_warnings = false;
++	is_script_ignoring_warnings = script_path.ends_with(".ember"); // Ember has warnings of its own.
++	if (is_script_ignoring_warnings) {
++		return;
++	}
+ 	for (const WarningDirectoryRule &rule : warning_directory_rules) {
+ 		if (script_path.begins_with(rule.directory_path)) {
+ 			switch (rule.decision) {
+@@ -446,6 +450,21 @@ void GDScriptParser::set_last_completion_call_arg(int p_argument) {
  }
  
  Error GDScriptParser::parse(const String &p_source_code, const String &p_script_path, bool p_for_completion, bool p_parse_body) {
@@ -94,7 +106,7 @@ index fab86a2..59c83b4 100644
  	clear();
  
  	String source = p_source_code;
-@@ -537,6 +553,11 @@ Error GDScriptParser::parse(const String &p_source_code, const String &p_script_
+@@ -537,6 +556,11 @@ Error GDScriptParser::parse(const String &p_source_code, const String &p_script_
  	}
  }
  
@@ -140,7 +152,7 @@ index 70d3506..674637d 100644
  	}
  	return "";
 diff --git a/modules/gdscript/register_types.cpp b/modules/gdscript/register_types.cpp
-index d1ed8f9..fd98158 100644
+index d1ed8f9..1cccd20 100644
 --- a/modules/gdscript/register_types.cpp
 +++ b/modules/gdscript/register_types.cpp
 @@ -53,6 +53,7 @@
@@ -151,15 +163,17 @@ index d1ed8f9..fd98158 100644
  #include "core/io/file_access.h"
  #include "core/io/resource_loader.h"
  #include "core/io/resource_saver.h"
-@@ -95,9 +96,24 @@ protected:
+@@ -95,9 +96,26 @@ protected:
  		if (preset.is_valid()) {
  			script_mode = preset->get_script_export_mode();
  		}
 +
 +		// What every Ember script uses. It is no resource of the project, so nothing else would export it.
-+		const String ember_runtime = ProjectSettings::get_singleton()->get_project_data_path().path_join("ember/runtime.gdc");
-+		if (FileAccess::exists(ember_runtime)) {
-+			add_file(ember_runtime, FileAccess::get_file_as_bytes(ember_runtime), false);
++		const String ember_runtime = ProjectSettings::get_singleton()->get_project_data_path().path_join("ember/runtime.gd");
++		if (FileAccess::exists(ember_runtime + "c")) {
++			const String remap = "[remap]\n\npath=\"" + ember_runtime + "c\"\n";
++			add_file(ember_runtime + "c", FileAccess::get_file_as_bytes(ember_runtime + "c"), false);
++			add_file(ember_runtime + ".remap", remap.to_utf8_buffer(), false);
 +		}
  	}
  

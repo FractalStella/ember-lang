@@ -1,0 +1,48 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://main.ember" id="main"]
+[ext_resource type="Script" path="res://basics.ember" id="basics"]
+[ext_resource type="Script" path="res://classes.ember" id="classes"]
+[ext_resource type="Script" path="res://times.ember" id="times"]
+[ext_resource type="Script" path="res://states.ember" id="states"]
+[ext_resource type="Script" path="res://guard.ember" id="guard"]
+[ext_resource type="Script" path="res://boss_guard.ember" id="boss"]
+[ext_resource type="Script" path="res://interop.ember" id="interop"]
+[ext_resource type="Script" path="res://uses_ember.gd" id="uses"]
+
+[node name="Main" type="Node"]
+script = ExtResource("main")
+
+[node name="Basics" type="Node" parent="."]
+script = ExtResource("basics")
+
+[node name="Classes" type="Node" parent="."]
+script = ExtResource("classes")
+max_health = 500
+shown = 80
+
+[node name="Bar" type="Label" parent="Classes"]
+
+[node name="Times" type="Node3D" parent="."]
+script = ExtResource("times")
+
+[node name="Button" type="Button" parent="Times"]
+
+[node name="States" type="Node" parent="."]
+script = ExtResource("states")
+
+[node name="Guard" type="Node3D" parent="States"]
+script = ExtResource("guard")
+
+[node name="Button" type="Button" parent="States/Guard"]
+
+[node name="Boss" type="Node3D" parent="States"]
+script = ExtResource("boss")
+
+[node name="Button" type="Button" parent="States/Boss"]
+
+[node name="Interop" type="Node" parent="."]
+script = ExtResource("interop")
+
+[node name="UsesEmber" type="Node" parent="."]
+script = ExtResource("uses")

@@ -109,6 +109,21 @@ pub struct Function {
     pub only_in_states: bool,
 }
 
+impl Function {
+    pub fn empty() -> Function {
+        Function {
+            parameters: Rc::new([]),
+            gives: Type::Void,
+            waits: false,
+            is_abstract: false,
+            is_open: false,
+            is_const: false,
+            callback: None,
+            only_in_states: false,
+        }
+    }
+}
+
 pub struct World<'p> {
     pub project: &'p Project,
     pub godot: &'p Godot,
@@ -425,7 +440,7 @@ impl<'p> World<'p> {
         }
         for member in &script.members {
             let parameters = |list: &[gdscript::Parameter]| -> Rc<[Parameter]> {
-                list.iter().map(|p| Parameter { name: p.name.as_str().into(), ty: self.script_type(p.ty.as_deref(), id), optional: p.optional }).collect()
+                list.iter().map(|p| Parameter { name: p.name.as_str().into(), ty: self.script_type(p.ty.as_deref(), id), optional: p.optional, default: None }).collect()
             };
             let kind = match &member.kind {
                 gdscript::MemberKind::Variable(ty) => MemberKind::Field(Field {
@@ -453,7 +468,8 @@ impl<'p> World<'p> {
             if let (MemberKind::Function(function), "_init") = (&kind, member.name.as_str()) {
                 self.script_mut(id).constructor = Some(function.parameters.clone());
             }
-            let made = godot_member(&member.name, Some(id), kind, member.is_static);
+            let is_static = member.is_static || matches!(kind, MemberKind::Constant(_));
+            let made = godot_member(&member.name, Some(id), kind, is_static);
             self.script_mut(id).members.insert(member.name.clone(), made);
         }
     }
@@ -606,6 +622,7 @@ impl<'p> World<'p> {
             name: p.name.text.as_str().into(),
             ty: self.resolve(&p.ty, place, problems),
             optional: p.default.is_some(),
+            default: p.default.as_ref().and_then(plain_text),
         };
         list.iter().map(one).collect()
     }
@@ -915,6 +932,21 @@ impl<'p> World<'p> {
             _ => format!("a {name}"),
         }
     }
+}
+
+/// A value that reads the same in GDScript, wherever it's put.
+fn plain_text(value: &ast::Value) -> Option<Rc<str>> {
+    use ast::ValueKind::*;
+    Some(match &value.kind {
+        Int(n) => n.to_string().into(),
+        Float(n) | Seconds(n) => format!("{n:?}").into(),
+        Degrees(n) => format!("{:?}", n.to_radians()).into(),
+        Bool(b) => b.to_string().into(),
+        Text(text) => crate::emit::gdc::quoted(text).into(),
+        Null => "null".into(),
+        Prefix { operator: ast::Operator::Negative, value } => format!("-{}", plain_text(value)?).into(),
+        _ => return None,
+    })
 }
 
 fn godot_member(name: &str, owner: Option<ClassId>, kind: MemberKind, is_static: bool) -> Member {

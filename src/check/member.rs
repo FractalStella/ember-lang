@@ -66,9 +66,8 @@ impl Checker<'_, '_> {
         if matches!(target.kind, ValueKind::Base) {
             return self.base_member(value, name);
         }
-        let outer = std::mem::replace(&mut self.quiet_nulls, false);
         let ty = self.value(target, None);
-        let skipped = std::mem::replace(&mut self.quiet_nulls, outer) || matches!(chain(target), Some(true));
+        let skipped = chain(target) == Some(true);
         if name.text.is_empty() || ty.is_unknown() {
             return Type::Unknown;
         }
@@ -101,7 +100,7 @@ impl Checker<'_, '_> {
             self.warn(target.span, "just_destroyed", format!("{} was just destroyed", self.short_text(target)));
         }
         let found = self.member_of(value, &solid, name);
-        if safe && !matches!(found, Type::Void | Type::Function(_) | Type::Signal(_)) { found.nullable() } else { found }
+        if (safe || skipped) && !matches!(found, Type::Void | Type::Function(_) | Type::Signal(_)) { found.nullable() } else { found }
     }
 
     /// A member of an object or value.
@@ -246,8 +245,14 @@ impl Checker<'_, '_> {
     }
 
     pub(super) fn index(&mut self, target: &Value, index: &Value) -> Type {
+        let skipped = chain(target) == Some(true);
+        let found = self.item_of(target, index, skipped);
+        if skipped { found.nullable() } else { found }
+    }
+
+    fn item_of(&mut self, target: &Value, index: &Value, skipped: bool) -> Type {
         let ty = self.value(target, None);
-        if ty.is_nullable() && ty != Type::Variant {
+        if ty.is_nullable() && ty != Type::Variant && !skipped {
             self.error(target.span, format!("{} can be null", self.short_text(target)));
         }
         match ty.solid() {
@@ -357,7 +362,7 @@ impl Checker<'_, '_> {
 }
 
 /// Whether a `?.` comes earlier in the same chain, so the rest is skipped with it.
-fn chain(value: &Value) -> Option<bool> {
+pub(super) fn chain(value: &Value) -> Option<bool> {
     match &value.kind {
         ValueKind::Member { target, safe, .. } => Some(*safe || chain(target).unwrap_or(false)),
         ValueKind::Call { function, .. } => chain(function),

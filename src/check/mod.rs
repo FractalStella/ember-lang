@@ -2,7 +2,7 @@
 
 mod call;
 mod class;
-mod fit;
+pub mod fit;
 pub mod flow;
 mod linq;
 mod member;
@@ -70,7 +70,6 @@ pub fn check<'p>(project: &'p Project, godot: &'p Godot) -> Checked<'p> {
         is_statement: None,
         awaited: None,
         inside_int: false,
-        quiet_nulls: false,
     };
     for file in 0..project.sources.len() {
         checker.check_file(file);
@@ -185,8 +184,6 @@ struct Checker<'w, 'p> {
     awaited: Option<Id>,
     /// Directly inside `int(...)`: losing the half is on purpose.
     inside_int: bool,
-    /// In `a?.b.c`, everything after the `?.` is skipped together.
-    quiet_nulls: bool,
 }
 
 impl<'w, 'p> Checker<'w, 'p> {

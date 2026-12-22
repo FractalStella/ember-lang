@@ -1,0 +1,130 @@
+class Classes : Node
+
+[Export] int max_health = 100;
+[OnReady] int health = max_health stays 0 to max_health;
+Label bar = $Bar;
+static int made = 0;
+readonly Item apple = new Item("Apple") { price = 2 };
+
+[Export] int shown = 50 {
+    set {
+        shown = value;
+        bar.text = $"{value}";
+    }
+}
+
+float fuel = 100.0 stays 0.0 to 100.0;
+
+bool is_full {
+    get => fuel >= 100.0;
+}
+
+late Item weapon;
+
+void same(string what, Variant got, Variant wanted) => Tester.same($"classes {what}", got, wanted);
+
+void ready() => made++;
+
+void run() {
+    same("ready value", health, 500);
+    health -= 5000;
+    same("stays low", health, 0);
+    health = 400;
+    max_health = 300;
+    same("limit follows", health, 300);
+    same("set before ready", bar.text, "80");
+    shown = 5;
+    same("set", bar.text, "5");
+    fuel += 20;
+    same("stays", fuel, 100.0);
+    same("get", is_full, true);
+    fuel -= 1;
+    same("get later", is_full, false);
+    same("static", Classes.made, 1);
+    same("new", $"{apple.name} {apple.price}", "Apple 2");
+    Sword sword = new Sword();
+    same("base constructor", $"{sword.name} {sword.price}", "Sword 50");
+    same("override", sword.describe(), "a sharp Sword for 50");
+    Item plain = sword;
+    same("the real one", plain.describe(), "a sharp Sword for 50");
+    weapon = sword;
+    same("late", weapon.price, 50);
+    Shape[] shapes = [new Square(2), new Circle { radius = 1 }];
+    same("abstract", is_equal_approx(shapes.sum(s => s.area()), 4 + PI), true);
+    int hits = 0;
+    Object[] things = [new Crate(), new Item("Rock"), new Barrel()];
+    for (Object thing in things) {
+        if (thing is IHittable) hits += thing.hit(3);
+    }
+    same("interface", hits, 9);
+    same("interfaces in a list", things.of_type(IHittable).size(), 2);
+    same("named", sword.sell(shout: true), "SOLD 50");
+    same("shadow", new Holder(7).get_value(), 7);
+    same("order by field", new Holder(7) { value = 8 }.value, 8);
+}
+
+interface IHittable {
+    int hit(int power);
+}
+
+class Item {
+    string name;
+    int price = 10;
+
+    Item(string name) {
+        this.name = name;
+    }
+
+    string describe() => $"{name} for {price}";
+
+    string sell(int extra = 0, bool shout = false) {
+        string text = $"sold {price + extra}";
+        return shout ? text.to_upper() : text;
+    }
+}
+
+class Sword : Item {
+    Sword() : base("Sword") {
+        price = 50;
+    }
+
+    override string describe() => "a sharp " + base.describe();
+}
+
+abstract class Shape {
+    abstract float area();
+}
+
+class Square : Shape {
+    float side;
+
+    Square(float side) {
+        this.side = side;
+    }
+
+    override float area() => side * side;
+}
+
+class Circle : Shape {
+    float radius = 0;
+
+    override float area() => PI * radius * radius;
+}
+
+class Crate : IHittable {
+    int hit(int power) => power;
+}
+
+class Barrel : IHittable {
+    int hit(int power) => power * 2;
+}
+
+class Holder {
+    int value = 1;
+
+    Holder(int value) {
+        this.value = value;
+    }
+
+    int get_value() => value;
+}

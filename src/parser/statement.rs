@@ -192,7 +192,9 @@ impl Parser<'_> {
                 if ends {
                     return self.done(start, StatementKind::Return(None));
                 }
-                let after = self.one_line();
+                // No new variable here: `return shout ? a : b` looks like one of type `shout?`. And a `switch` gives a value.
+                let is_action = self.is_game_word() || matches!(self.word_at(0), Some("return" | "break" | "continue"));
+                let after = if is_action { self.one_line() } else { self.change() };
                 let kind = match after.kind {
                     StatementKind::Value(value) => StatementKind::Return(Some(value)),
                     _ => StatementKind::ReturnAfter(Box::new(after)),
