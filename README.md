@@ -39,5 +39,3 @@ void collect(Player player) {
 | [9. The editor](spec/9-editor.md) | colours, auto-fill, tooltips, rename, quick fixes, breakpoints |
 | [10. Not in version one](spec/10-later.md) | later, and left out on purpose |
 | [11. Grammar](spec/11-grammar.md) | for whoever builds the compiler |
-
-The [samples](samples) folder has the coin and the zombie, in Ember and GDScript.
