@@ -1,0 +1,76 @@
+class Game : Node3D
+
+Player player = $Player;
+Label coins = $HUD/Coins;
+Label message = $HUD/Message;
+ProgressBar health = $HUD/Health;
+ColorRect flash = $HUD/Flash;
+
+[Export] PackedScene coin_scene;
+[Export] PackedScene zombie_scene;
+
+int total = 0;
+
+void ready() {
+    // the crates decide where a zombie can walk
+    $Ground.bake_navigation_mesh(false);
+    for (int i in 8) add_coin();
+    total = 8;
+    add_zombie(Vector3(-7, 0, -7));
+    bool has_touch = DisplayServer.is_touchscreen_available();
+    show_message(has_touch ? "Drag to walk, tap to punch" : "WASD to walk, space to punch");
+}
+
+when $Player.coins_changed(amount) {
+    coins.text = $"{amount} of {total} coins";
+    if (amount == total) finish("You got them all!");
+}
+
+when $Player.hurt(left) {
+    tween health.value to float(left) in 0.2s with sine;
+    flash.modulate.a = 0.5;
+    tween flash.modulate.a to 0.0 in 0.4s;
+    if (left == 0) finish("The zombie got you");
+}
+
+void add_coin() {
+    Coin coin = coin_scene.instantiate();
+    coin.position = free_place();
+    add_child(coin);
+}
+
+void add_zombie(Vector3 place) {
+    Zombie zombie = zombie_scene.instantiate();
+    zombie.position = place;
+    zombie.died.connect(() => {
+        show_message("Another one is coming...");
+        after 4s add_zombie(-place);
+    });
+    add_child(zombie);
+}
+
+Vector3 free_place() {
+    for (int i in 50) {
+        Vector3 place = Vector3(randf_range(-9, 9), 0.7, randf_range(-9, 9));
+        bool is_free = place.length() > 3.0;
+        for (Node3D crate in $Ground/Crates.get_children().of_type(Node3D)) {
+            if (crate.position.distance_to(place) < 2.0) is_free = false;
+        }
+        if (is_free) return place;
+    }
+    return Vector3(5, 0.7, 5);
+}
+
+void show_message(string text) {
+    message.text = text;
+    message.modulate.a = 1.0;
+    await 2.5s;
+    await tween message.modulate.a to 0.0 in 0.5s;
+}
+
+void finish(string text) {
+    message.text = text;
+    tween message.modulate.a to 1.0 in 0.2s;
+    await 3s;
+    get_tree().reload_current_scene(); // ignore: ignored_error
+}

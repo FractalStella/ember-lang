@@ -1,0 +1,50 @@
+class States : Node
+
+Guard guard = $Guard;
+BossGuard boss = $Boss;
+
+void same(string what, Variant got, Variant wanted) => Tester.same($"states {what}", got, wanted);
+
+void run() {
+    same("first", guard.log, "patrol1 ");
+    same("which", guard.state == Guard.Patrol, true);
+    same("shown", $"{guard.state}", "Patrol");
+    same("mood", guard.mood(), "calm");
+    guard.interact();
+    guard.only_here();
+    guard.get_button().pressed.emit();
+    same("class version", guard.log, "patrol1 nothing always patrol-button ");
+    guard.log = "";
+    guard.start_chase();
+    guard.start_chase();
+    same("order", guard.log, "leave chase15 ");
+    same("state version", guard.mood(), "angry");
+    guard.interact();
+    guard.only_here();
+    guard.get_button().pressed.emit();
+    same("own functions", guard.log, "leave chase15 grab only always ");
+    int before = guard.danger;
+    await next_frame();
+    await next_frame();
+    same("both processes", guard.danger - before > 100, true);
+    guard.log = "";
+    guard.calm_down();
+    guard.start_chase();
+    await 0.07s;
+    guard.die();
+    await 0.2s;
+    same("left things end", guard.log, "patrol1 leave chase15 after ");
+    boss.start_chase();
+    same("child state", boss.log, "patrol1 leave chase15 roar ");
+    boss.calm_down();
+    same("child class version", boss.mood(), "very calm");
+    boss.sleep();
+    same("new state in child", $"{boss.mood()} {boss.state}", "asleep Sleep");
+    boss.interact();
+    same("falls back", boss.log.ends_with("nothing "), true);
+    same("find", find(BossGuard) == boss, true);
+    same("find all", find_all(Guard).size(), 2);
+    same("find node", (find(Button) != null), true);
+    boss.free();
+    same("find skips gone", find(BossGuard) == null, true);
+}

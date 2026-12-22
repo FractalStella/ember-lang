@@ -1,0 +1,12 @@
+[package]
+name = "ember"
+version = "0.1.0"
+edition = "2024"
+description = "The Ember compiler: reads .ember scripts, finds mistakes and writes what Forge's engine runs"
+publish = false
+
+[lints.rust]
+warnings = "deny"
+
+[profile.dev]
+opt-level = 1

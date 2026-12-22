@@ -1,0 +1,11 @@
+class Score : Node
+
+signal changed(int points);
+
+int points = 0;
+int max_points = 10;
+
+void add(int amount) {
+    points += amount;
+    changed.emit(points);
+}

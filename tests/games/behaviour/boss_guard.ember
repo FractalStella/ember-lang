@@ -1,0 +1,16 @@
+class BossGuard : Guard
+
+override string mood() => $"very {base.mood()}";
+
+override state Chase {
+    void enter() {
+        base.enter();
+        log += "roar ";
+    }
+}
+
+state Sleep {
+    string mood() => "asleep";
+}
+
+void sleep() => go Sleep;

@@ -1,0 +1,60 @@
+class Guard : Node3D
+
+string log = "";
+int danger = 0;
+
+when $Button.pressed => log += "always ";
+
+void ready() => go Patrol;
+
+void process() => danger += 1;
+
+Button get_button() => $Button;
+
+string mood() => "calm";
+void interact() => log += "nothing ";
+
+state Patrol {
+    int steps = 0;
+
+    void enter() {
+        steps += 1;
+        log += $"patrol{steps} ";
+    }
+
+    void exit() => log += "leave ";
+
+    when $Button.pressed => log += "patrol-button ";
+}
+
+state Chase {
+    int shots = 0;
+    int limit = 1 stays 0 to 5;
+
+    void enter() {
+        shots += 1;
+        limit += 100;
+        log += $"chase{shots}{limit} ";
+        await 0.1s;
+        log += "too late ";
+    }
+
+    void process() => danger += 100;
+    string mood() => "angry";
+    void interact() => log += "grab ";
+    void only_here() => log += "only ";
+
+    after 0.05s log += "after ";
+    every 0.02s danger += 0;
+}
+
+state Dead {
+}
+
+void start_chase() {
+    go Chase;
+    log += "not reached "; // ignore: unreachable
+}
+
+void calm_down() => go Patrol;
+void die() => go Dead;

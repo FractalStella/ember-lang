@@ -1,0 +1,7 @@
+class Car : Node2D
+
+int heat = 3;
+Car? next;
+signal honked;
+
+int drive(int distance) => distance * 2;

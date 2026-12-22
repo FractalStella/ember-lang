@@ -1,0 +1,13 @@
+class Tester : Node
+
+int passed = 0;
+int failed = 0;
+
+void same(string what, Variant got, Variant wanted) {
+    if (typeof(got) == typeof(wanted) and got == wanted) {
+        passed += 1;
+        return;
+    }
+    failed += 1;
+    print($"FAIL {what}: got {got}, wanted {wanted}");
+}

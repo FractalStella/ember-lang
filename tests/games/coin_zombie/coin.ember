@@ -1,0 +1,16 @@
+class Coin : Area3D
+
+[Export] int value = 1;
+
+void process(float delta) => rotate_y(2.0 * delta);
+
+when body_entered(body) {
+    if (body is Player) collect(body);
+}
+
+void collect(Player player) {
+    player.add_coins(value);
+    // shrink then disappear
+    await tween scale to Vector3.ZERO in 0.2s;
+    queue_free();
+}
