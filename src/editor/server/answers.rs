@@ -158,7 +158,8 @@ impl At<'_, '_, '_> {
         let (view, path) = (self.view, self.path.as_str());
         Ok(match method {
             "textDocument/completion" => {
-                let (span, items) = view.suggest(path, self.at);
+                let is_space = params.get("context").get("triggerCharacter").text() == Some(" ");
+                let (span, items) = if is_space { view.suggest_after_space(path, self.at) } else { view.suggest(path, self.at) };
                 let range = positions.range(span);
                 let items = items.iter().enumerate().map(|(i, item)| suggestion(item, i, &range, positions));
                 Json::object([("isIncomplete", false.into()), ("items", items.collect::<Vec<Json>>().into())])

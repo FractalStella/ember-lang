@@ -88,6 +88,15 @@ impl View<'_, '_> {
         (span, items)
     }
 
+    /// The same after a space that was just typed. Nearly everything fits nearly everywhere, and a list in the way of `Enter`
+    /// is worse than none, so only a few words bring one.
+    pub fn suggest_after_space(&self, path: &str, at: u32) -> (Span, Vec<Item>) {
+        const ASKS: [&str; 7] = ["as", "go", "is", "new", "using", "when", "with"];
+        let before = self.text(path).and_then(|text| text.get(..at as usize)).unwrap_or("").trim_end();
+        let word = before.rsplit(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or("");
+        if ASKS.contains(&word) { self.suggest(path, at) } else { (Span { start: at, end: at }, Vec::new()) }
+    }
+
     fn code(&self, file: usize, place: &Place) -> Vec<Item> {
         let before = place.word_before(0);
         if matches!(place.sign_before(0), "." | "?.") {

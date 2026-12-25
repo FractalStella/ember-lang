@@ -155,6 +155,18 @@ fn states_after_go() {
 }
 
 #[test]
+fn a_space_asks_only_after_some_words() {
+    let after = |line: &str| {
+        let player = format!("class Player : CharacterBody3D\n\nstate Idle {{ }}\n\nvoid ready() {{\n    {line}\n}}\n");
+        labels(ask(&[("player.ember", &player)], |view, path, at| view.suggest_after_space(path, at).1))
+    };
+    assert_eq!(after("go ‸"), ["Idle"]);
+    has(&after("Node n = this as ‸"), &["Node2D"]);
+    assert!(after("position ‸").is_empty());
+    assert!(after("return ‸").is_empty());
+}
+
+#[test]
 fn names_inside_texts() {
     assert_eq!(in_code("if (Input.is_action_pressed(\"‸\")) { }")[..2], ["jump", "move_left"]);
     has(&in_code("float x = Input.get_axis(\"jump\", \"mo‸\");"), &["move_left"]);
