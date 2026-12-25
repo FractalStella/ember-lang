@@ -1,6 +1,6 @@
 //! What a value can be.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ClassId(pub u32);
@@ -23,13 +23,13 @@ pub enum Type {
     Value(&'static str),
     Enum(EnumId),
     Class(ClassId),
-    List(Rc<Type>),
-    Dictionary(Rc<(Type, Type)>),
-    Function(Rc<Signature>),
-    Signal(Rc<Vec<Type>>),
-    Nullable(Rc<Type>),
+    List(Arc<Type>),
+    Dictionary(Arc<(Type, Type)>),
+    Function(Arc<Signature>),
+    Signal(Arc<Vec<Type>>),
+    Nullable(Arc<Type>),
     /// The name of a type, used as a value: `find(Car)`
-    Name(Rc<Type>),
+    Name(Arc<Type>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -42,17 +42,17 @@ pub struct Signature {
 
 impl Type {
     pub fn list(item: Type) -> Type {
-        Type::List(Rc::new(item))
+        Type::List(Arc::new(item))
     }
 
     pub fn dictionary(key: Type, value: Type) -> Type {
-        Type::Dictionary(Rc::new((key, value)))
+        Type::Dictionary(Arc::new((key, value)))
     }
 
     pub fn nullable(self) -> Type {
         match self {
             Type::Nullable(_) | Type::Variant | Type::Null | Type::Unknown => self,
-            _ => Type::Nullable(Rc::new(self)),
+            _ => Type::Nullable(Arc::new(self)),
         }
     }
 

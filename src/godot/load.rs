@@ -47,7 +47,7 @@ impl Godot {
                     is_counted: flags.contains('r'),
                     is_editor: flags.contains('e'),
                     text: body,
-                    members: OnceCell::new(),
+                    members: OnceLock::new(),
                 });
             }
             // Enums first: anything below may use them.
@@ -170,7 +170,7 @@ impl Godot {
         if self.nullable.contains(format!("{owner}.{name}").as_str()) { ty.nullable() } else { ty }
     }
 
-    fn read_parameters(&self, text: &'static str) -> (Rc<[Parameter]>, bool) {
+    fn read_parameters(&self, text: &'static str) -> (Arc<[Parameter]>, bool) {
         let mut open = false;
         let mut out = Vec::new();
         for part in text.split(',').filter(|p| !p.is_empty()) {

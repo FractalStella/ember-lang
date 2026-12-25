@@ -12,7 +12,7 @@ use crate::check::flow;
 use crate::check::world::{Function as Info, Language, MemberKind as Kind};
 use crate::godot::LeftOut;
 use crate::types::{ClassId, Type};
-use std::rc::Rc;
+use std::sync::Arc;
 
 impl<'p> Maker<'_, 'p> {
     /// Whether a class, or one it's built on, picks between versions of a function.
@@ -178,7 +178,7 @@ impl<'p> Maker<'_, 'p> {
             Kind::Function(f) if !f.only_in_states && m.owner.is_some_and(|o| world.script(o).is_some()) => Some(f),
             _ => None,
         });
-        let info: Rc<Info> = shared.unwrap_or(info);
+        let info: Arc<Info> = shared.unwrap_or(info);
         let called = info.callback.clone().unwrap_or_else(|| name.to_string());
         let (parameters, given) = self.passed_on(&info, &called);
         let gives = self.type_ref(&info.gives);

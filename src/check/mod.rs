@@ -109,7 +109,7 @@ fn is_silenced(source: &crate::project::Source, problem: &Problem, project: &Pro
 }
 
 /// A class, and its function that gives a default value.
-type MadeDefault = (ClassId, std::rc::Rc<str>);
+type MadeDefault = (ClassId, std::sync::Arc<str>);
 
 /// What `break` and `continue` would leave.
 #[derive(Clone, Copy, PartialEq)]
