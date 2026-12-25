@@ -7,7 +7,7 @@ use super::{Checker, linq};
 use crate::ast::*;
 use crate::source::Span;
 use crate::types::{ClassId, Signature, Type};
-use std::rc::Rc;
+use std::sync::Arc;
 
 impl Checker<'_, '_> {
     /// The type a member has when it's used as a value.
@@ -15,9 +15,9 @@ impl Checker<'_, '_> {
         match &member.kind {
             MemberKind::Field(f) => f.ty.clone(),
             MemberKind::Constant(ty) => ty.clone(),
-            MemberKind::Enum(id) => Type::Name(Rc::new(Type::Enum(*id))),
-            MemberKind::Signal(parameters) => Type::Signal(Rc::new(parameters.iter().map(|p| p.ty.clone()).collect())),
-            MemberKind::Function(f) => Type::Function(Rc::new(Signature {
+            MemberKind::Enum(id) => Type::Name(Arc::new(Type::Enum(*id))),
+            MemberKind::Signal(parameters) => Type::Signal(Arc::new(parameters.iter().map(|p| p.ty.clone()).collect())),
+            MemberKind::Function(f) => Type::Function(Arc::new(Signature {
                 parameters: f.parameters.iter().map(|p| p.ty.clone()).collect(),
                 needed: f.parameters.iter().filter(|p| !p.optional).count(),
                 gives: f.gives.clone(),
@@ -149,7 +149,7 @@ impl Checker<'_, '_> {
             Type::Dictionary(pair) => typed_dictionary(&mut signature, name, pair, target),
             _ => {}
         }
-        Some(Type::Function(Rc::new(signature)))
+        Some(Type::Function(Arc::new(signature)))
     }
 
     fn class_member(&mut self, value: &Value, class: ClassId, name: &Name, is_static: bool) -> Type {
@@ -206,7 +206,7 @@ impl Checker<'_, '_> {
                         return Type::Unknown;
                     }
                 };
-                Type::Function(Rc::new(Signature { parameters: Vec::new(), needed: 0, gives }))
+                Type::Function(Arc::new(Signature { parameters: Vec::new(), needed: 0, gives }))
             }
             Type::Unknown => Type::Unknown,
             _ => {
@@ -363,7 +363,7 @@ pub(super) fn chain(value: &Value) -> Option<bool> {
 
 /// Godot's list functions take and give anything: these know what is in the list.
 fn typed_list(signature: &mut Signature, name: &str, item: &Type, list: &Type) {
-    let test = |parameters: Vec<Type>, gives| Type::Function(Rc::new(Signature { needed: parameters.len(), parameters, gives }));
+    let test = |parameters: Vec<Type>, gives| Type::Function(Arc::new(Signature { needed: parameters.len(), parameters, gives }));
     match name {
         "append" | "push_back" | "push_front" | "has" | "erase" | "find" | "rfind" | "count" | "fill" => {
             signature.parameters[0] = item.clone()

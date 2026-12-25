@@ -9,7 +9,7 @@ use crate::project::{Project, Source};
 use crate::source::{Problem, Span};
 use crate::types::{ClassId, EnumId, Type};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 impl<'p> World<'p> {
     pub fn new(project: &'p Project, godot: &'p Godot, problems: &mut Problems) -> World<'p> {
@@ -272,7 +272,7 @@ impl<'p> World<'p> {
             }
         }
         for member in &script.members {
-            let parameters = |list: &[gdscript::Parameter]| -> Rc<[Parameter]> {
+            let parameters = |list: &[gdscript::Parameter]| -> Arc<[Parameter]> {
                 list.iter()
                     .map(|p| Parameter {
                         name: p.name.as_str().into(),
@@ -294,7 +294,7 @@ impl<'p> World<'p> {
                 gdscript::MemberKind::Constant(ty) => MemberKind::Constant(self.script_type(ty.as_deref(), id)),
                 gdscript::MemberKind::Signal(list) => MemberKind::Signal(parameters(list)),
                 gdscript::MemberKind::Enum(_) => continue,
-                gdscript::MemberKind::Function { parameters: list, gives } => MemberKind::Function(Rc::new(Function {
+                gdscript::MemberKind::Function { parameters: list, gives } => MemberKind::Function(Arc::new(Function {
                     parameters: parameters(list),
                     gives: self.script_type(gives.as_deref(), id),
                     waits: false,
@@ -468,14 +468,14 @@ impl<'p> World<'p> {
                     callback,
                     only_in_states: false,
                 };
-                (&function.name, MemberKind::Function(Rc::new(function_kind)))
+                (&function.name, MemberKind::Function(Arc::new(function_kind)))
             }
             _ => return None,
         })
     }
 
     /// `function` is what the code calls the function they belong to.
-    fn parameters(&self, function: &str, list: &[ast::Parameter], place: Place, problems: &mut Problems) -> Rc<[Parameter]> {
+    fn parameters(&self, function: &str, list: &[ast::Parameter], place: Place, problems: &mut Problems) -> Arc<[Parameter]> {
         let class = place.class.filter(|c| self.script(*c).is_some_and(|c| !c.is_interface));
         let one = |p: &ast::Parameter| Parameter {
             name: p.name.text.as_str().into(),
@@ -497,7 +497,7 @@ impl<'p> World<'p> {
                 let MemberKind::Function(function) = &member.kind else { continue };
                 let special = function.callback.is_some() || member.name == "enter" || member.name == "exit";
                 if !special && self.member(id, &member.name).is_none() {
-                    let function = Rc::new(Function { only_in_states: true, ..(**function).clone() });
+                    let function = Arc::new(Function { only_in_states: true, ..(**function).clone() });
                     found.push((id, Member { kind: MemberKind::Function(function), access: Access::Public, ..member.clone() }));
                 }
             }
@@ -519,7 +519,7 @@ impl<'p> World<'p> {
 }
 
 /// A value that reads the same in GDScript, wherever it's put.
-fn plain_text(value: &ast::Value) -> Option<Rc<str>> {
+fn plain_text(value: &ast::Value) -> Option<Arc<str>> {
     use ast::ValueKind::*;
     Some(match &value.kind {
         Int(n) => n.to_string().into(),

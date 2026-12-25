@@ -8,7 +8,7 @@ use crate::ast::*;
 use crate::godot::{LeftOut, Parameter};
 use crate::source::{Problem, Span};
 use crate::types::{Signature, Type};
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// Godot takes and gives anything here, but it always gives back what was put in.
 const SAME_TYPE: &[&str] = &["abs", "ceil", "clamp", "floor", "lerp", "max", "min", "round", "sign", "snapped", "wrap"];
@@ -150,7 +150,7 @@ impl Checker<'_, '_> {
             _ => None,
         };
         let names = known.as_ref().map(|f| f.parameters.clone());
-        let parameters: Rc<[Parameter]> = (signature.parameters.iter().enumerate())
+        let parameters: Arc<[Parameter]> = (signature.parameters.iter().enumerate())
             .map(|(i, ty)| Parameter {
                 name: names.as_ref().and_then(|n| n.get(i)).map_or_else(|| format!("value {}", i + 1).as_str().into(), |p| p.name.clone()),
                 ty: ty.clone(),
@@ -179,7 +179,7 @@ impl Checker<'_, '_> {
         self.better_type(value, target, &name, signature, arguments, expected)
     }
 
-    fn value_function(&mut self, target: &Value, name: &str) -> Option<Rc<world::Function>> {
+    fn value_function(&mut self, target: &Value, name: &str) -> Option<Arc<world::Function>> {
         let ty = self.note().ty(target.id).solid();
         let godot_name = match &ty {
             Type::Text => "String",
@@ -354,7 +354,7 @@ impl Checker<'_, '_> {
 
     // Signals and functions as values
 
-    fn signal_call(&mut self, value: &Value, target: &Value, sent: &Rc<Vec<Type>>, name: &str, arguments: &[Argument]) -> Option<Type> {
+    fn signal_call(&mut self, value: &Value, target: &Value, sent: &Arc<Vec<Type>>, name: &str, arguments: &[Argument]) -> Option<Type> {
         let signal = match &target.inner().kind {
             ValueKind::Name(name) => name.clone(),
             ValueKind::Member { name, .. } => name.text.clone(),
@@ -384,7 +384,7 @@ impl Checker<'_, '_> {
                     self.error(value.span, format!("{name} needs a function"));
                     return Some(Type::Void);
                 };
-                let wanted = Type::Function(Rc::new(Signature { parameters: sent.to_vec(), needed: sent.len(), gives: Type::Void }));
+                let wanted = Type::Function(Arc::new(Signature { parameters: sent.to_vec(), needed: sent.len(), gives: Type::Void }));
                 let given = self.value(&first.value, Some(&wanted));
                 self.connected(&first.value, &given, sent, &signal);
                 for extra in &arguments[1..] {
@@ -396,7 +396,7 @@ impl Checker<'_, '_> {
         }
     }
 
-    fn signal_parameters(&mut self, target: &Value) -> Option<Rc<[Parameter]>> {
+    fn signal_parameters(&mut self, target: &Value) -> Option<Arc<[Parameter]>> {
         match self.note().uses.get(&target.inner().id)? {
             Use::Member { member, .. } => match &member.kind {
                 MemberKind::Signal(parameters) => Some(parameters.clone()),
@@ -474,7 +474,7 @@ impl Checker<'_, '_> {
         }
         let left =
             Signature { parameters: called.parameters[..first].to_vec(), needed: called.needed.min(first), gives: called.gives.clone() };
-        Type::Function(Rc::new(left))
+        Type::Function(Arc::new(left))
     }
 
     fn check_ignored(&mut self, value: &Value, name: &str, known: Option<&world::Function>, gives: &Type, is_pure_place: bool) {
@@ -612,7 +612,7 @@ impl Checker<'_, '_> {
                 if !arguments.is_empty() {
                     self.error(value.span, format!("{name} takes nothing"));
                 }
-                Type::Signal(Rc::new(Vec::new()))
+                Type::Signal(Arc::new(Vec::new()))
             }
             "range" => {
                 if arguments.is_empty() || arguments.len() > 3 {

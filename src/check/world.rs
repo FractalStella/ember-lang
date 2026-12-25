@@ -7,7 +7,7 @@ use crate::project::Project;
 use crate::source::{Problem, Span};
 use crate::types::{ClassId, EnumId, Type};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 mod gather;
 
@@ -42,7 +42,7 @@ pub struct Class {
     pub members: HashMap<String, Member>,
     pub states: Vec<State>,
     /// `None` when it has no constructor of its own.
-    pub constructor: Option<Rc<[Parameter]>>,
+    pub constructor: Option<Arc<[Parameter]>>,
 }
 
 pub struct State {
@@ -76,8 +76,8 @@ pub struct Member {
 #[derive(Clone, Debug)]
 pub enum MemberKind {
     Field(Field),
-    Function(Rc<Function>),
-    Signal(Rc<[Parameter]>),
+    Function(Arc<Function>),
+    Signal(Arc<[Parameter]>),
     Constant(Type),
     Enum(EnumId),
 }
@@ -95,7 +95,7 @@ pub struct Field {
 
 #[derive(Clone, Debug)]
 pub struct Function {
-    pub parameters: Rc<[Parameter]>,
+    pub parameters: Arc<[Parameter]>,
     /// `Void` when it gives nothing.
     pub gives: Type,
     /// It has an `await` in it.
@@ -113,7 +113,7 @@ pub struct Function {
 impl Function {
     pub fn empty() -> Function {
         Function {
-            parameters: Rc::new([]),
+            parameters: Arc::new([]),
             gives: Type::Void,
             waits: false,
             is_abstract: false,
@@ -371,7 +371,7 @@ impl<'p> World<'p> {
             let count = given.len();
             let function = |gives, parameters: &[Type]| {
                 let signature = crate::types::Signature { parameters: parameters.to_vec(), needed: parameters.len(), gives };
-                Ok(Type::Function(Rc::new(signature)))
+                Ok(Type::Function(Arc::new(signature)))
             };
             match (name, given.as_slice()) {
                 ("Dictionary", [key, value]) => return Ok(Type::dictionary(key.clone(), value.clone())),
@@ -543,7 +543,7 @@ pub fn from_godot(name: &str, owner: Option<ClassId>, member: &godot::Member) ->
         }),
         godot::Member::Function(f) => {
             is_static = f.is_static;
-            MemberKind::Function(Rc::new(Function {
+            MemberKind::Function(Arc::new(Function {
                 parameters: f.parameters.clone(),
                 gives: f.gives.clone().unwrap_or(Type::Void),
                 waits: false,

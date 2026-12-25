@@ -28,8 +28,8 @@ use crate::source::Span;
 use crate::walk::{self, Part};
 use gdscript::Others;
 use names::{Named, Thing};
-use std::cell::OnceCell;
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 /// Every value written in a file, the outer ones first.
 fn each_value<'a>(source: &'a Source, each: &mut dyn FnMut(&'a Value)) {
@@ -68,13 +68,13 @@ pub struct Edit {
 /// A checked project, with what the editor needs to know on top. What nobody asks for isn't worked out.
 pub struct View<'a, 'p> {
     pub checked: &'a Checked<'p>,
-    names: Vec<OnceCell<Vec<Named>>>,
-    others: OnceCell<BTreeMap<&'p str, Others>>,
+    names: Vec<OnceLock<Vec<Named>>>,
+    others: OnceLock<BTreeMap<&'p str, Others>>,
 }
 
 impl<'a, 'p> View<'a, 'p> {
     pub fn new(checked: &'a Checked<'p>) -> View<'a, 'p> {
-        View { checked, names: checked.notes.iter().map(|_| OnceCell::new()).collect(), others: OnceCell::new() }
+        View { checked, names: checked.notes.iter().map(|_| OnceLock::new()).collect(), others: OnceLock::new() }
     }
 
     pub fn world(&self) -> &'a World<'p> {

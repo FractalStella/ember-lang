@@ -3,9 +3,9 @@
 mod load;
 
 use crate::types::{ClassId, EnumId, Type};
-use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::OnceLock;
 
 /// Functions and properties for which "nothing there" is a normal answer.
 const NULLABLE: &str = include_str!("../../data/nullable.txt");
@@ -13,7 +13,7 @@ const API: &str = include_str!("../../data/godot.txt");
 
 #[derive(Clone, Debug)]
 pub struct Parameter {
-    pub name: Rc<str>,
+    pub name: Arc<str>,
     pub ty: Type,
     pub optional: bool,
     /// `None` when that isn't known.
@@ -24,14 +24,14 @@ pub struct Parameter {
 #[derive(Clone, Debug, PartialEq)]
 pub enum LeftOut {
     /// The same everywhere, as GDScript.
-    Text(Rc<str>),
+    Text(Arc<str>),
     /// What this function gives, that the compiler adds to the class.
-    Made(ClassId, Rc<str>),
+    Made(ClassId, Arc<str>),
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Function {
-    pub parameters: Rc<[Parameter]>,
+    pub parameters: Arc<[Parameter]>,
     pub gives: Option<Type>,
     pub is_static: bool,
     /// Godot calls it, like `_process`.
@@ -46,7 +46,7 @@ pub struct Function {
 pub enum Member {
     Property { ty: Type, readonly: bool },
     Function(Function),
-    Signal(Rc<[Parameter]>),
+    Signal(Arc<[Parameter]>),
     Constant(Type),
     Enum(EnumId),
 }
@@ -63,7 +63,7 @@ pub struct ValueType {
     /// What `value[0]` gives.
     pub item: Option<Type>,
     pub members: HashMap<&'static str, Member>,
-    pub constructors: Vec<Rc<[Parameter]>>,
+    pub constructors: Vec<Arc<[Parameter]>>,
     pub operations: Vec<Operation>,
 }
 
@@ -76,7 +76,7 @@ pub struct Class {
     pub is_editor: bool,
     text: &'static str,
     /// Read the first time somebody asks: most games use a few dozen of the thousand classes.
-    members: OnceCell<HashMap<&'static str, Member>>,
+    members: OnceLock<HashMap<&'static str, Member>>,
 }
 
 pub struct Enum {

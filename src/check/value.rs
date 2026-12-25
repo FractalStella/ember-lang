@@ -7,7 +7,7 @@ use super::{Checker, Limit, flow};
 use crate::ast::*;
 use crate::source::{Span, closest};
 use crate::types::{Signature, Type};
-use std::rc::Rc;
+use std::sync::Arc;
 
 impl Checker<'_, '_> {
     /// Checks a value and gives its type. `expected` helps `[]`, small functions and nodes to find theirs.
@@ -193,7 +193,7 @@ impl Checker<'_, '_> {
         if let Some(ty) = self.world.type_named(name, self.place()) {
             self.check_visible(&ty, value.span);
             self.note().uses.insert(value.id, Use::Type(ty.clone()));
-            return Type::Name(Rc::new(ty));
+            return Type::Name(Arc::new(ty));
         }
         if let Some(member) = self.world.godot.globals.get(name) {
             let member = super::world::from_godot(name, None, member);
@@ -428,7 +428,7 @@ impl Checker<'_, '_> {
             return ty;
         };
         let name = self.world.class_name(class).to_string();
-        let mut parameters: Option<Rc<[crate::godot::Parameter]>> = None;
+        let mut parameters: Option<Arc<[crate::godot::Parameter]>> = None;
         match self.world.script(class) {
             Some(script) if script.is_interface => self.error(value.span, format!("{name} is an interface: create a class that has it")),
             Some(script) if script.is_abstract => self.error(value.span, format!("{name} is abstract")),
@@ -436,7 +436,7 @@ impl Checker<'_, '_> {
             None if !self.world.godot.class(class).can_create => self.error(value.span, format!("{name} can't be created")),
             None => {}
         }
-        let parameters = parameters.unwrap_or_else(|| Rc::new([]));
+        let parameters = parameters.unwrap_or_else(|| Arc::new([]));
         self.arguments(value, &name, &parameters, false, arguments);
         for (field, given) in fields {
             let member = self.world.member(class, &field.text);
@@ -492,7 +492,7 @@ impl Checker<'_, '_> {
             (c.function.gives, c.function.found, c.function.is_every_frame) = before;
             gives
         });
-        Type::Function(Rc::new(Signature { needed: types.len(), parameters: types, gives: ty }))
+        Type::Function(Arc::new(Signature { needed: types.len(), parameters: types, gives: ty }))
     }
 
     /// Gives what the small function gives back.

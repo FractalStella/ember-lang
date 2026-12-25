@@ -5,7 +5,7 @@ use super::Limit;
 use super::fit::list_item;
 use crate::ast::*;
 use crate::types::{Signature, Type};
-use std::rc::Rc;
+use std::sync::Arc;
 
 pub const NAMES: &[&str] = &[
     "where",
@@ -91,7 +91,7 @@ impl Checker<'_, '_> {
         }
         let test = matches!(name, "where" | "first" | "first_or_null" | "any" | "all" | "count");
         let gives = if test { Type::Bool } else { Type::Unknown };
-        let wanted = Type::Function(Rc::new(Signature { parameters: vec![item.clone()], needed: 1, gives }));
+        let wanted = Type::Function(Arc::new(Signature { parameters: vec![item.clone()], needed: 1, gives }));
         let before = std::mem::replace(&mut self.function.limit, Limit::Linq);
         let found = self.give(given, &wanted, "");
         self.function.limit = before;
