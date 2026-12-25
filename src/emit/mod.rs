@@ -20,7 +20,7 @@ use crate::check::world::{Language, World};
 use crate::types::{ClassId, Type};
 use crate::walk::{self, Part};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const RUNTIME: &str = include_str!("../../runtime/ember.gd");
 const RUNTIME_PATH: &str = "res://.godot/ember/runtime.gd";
@@ -168,31 +168,55 @@ fn render(lines: &[Line]) -> String {
 }
 
 /// Compiles every script into the game's `.godot/ember` folder. The project must be free of errors.
+///
+/// A game or an editor can be running meanwhile, so a file that stays the same isn't touched, and none is ever gone or half
+/// written.
 pub fn build(checked: &Checked, folder: &Path) -> Result<(), String> {
     let out = folder.join(".godot/ember");
-    let write = |path: &Path, bytes: &[u8]| {
-        let made = path.parent().map_or(Ok(()), std::fs::create_dir_all);
-        made.and_then(|_| std::fs::write(path, bytes)).map_err(|e| format!("can't write {}: {e}", path.display()))
-    };
-    for part in ["play", "export"] {
-        // Scripts that were removed or renamed must not stay behind.
-        let old = out.join(part);
-        if old.exists() {
-            std::fs::remove_dir_all(&old).map_err(|e| format!("can't clear {}: {e}", old.display()))?;
-        }
-    }
     // Forge reads the first one, an exported game the second.
     write(&out.join("runtime.gd"), RUNTIME.as_bytes())?;
     write(&out.join("runtime.gdc"), &gdc::compile(&numbered(RUNTIME)))?;
     let plan = plan(checked);
+    let mut made = HashSet::new();
     for (file, source) in checked.world.project.sources.iter().enumerate() {
         let short = source.path.trim_start_matches("res://");
         for (part, for_export) in [("play", false), ("export", true)] {
             let code = file_text(checked, &plan, file, for_export);
-            write(&out.join(part).join(format!("{short}.gdc")), &gdc::compile(&code))?;
+            let path = out.join(part).join(format!("{short}.gdc"));
+            write(&path, &gdc::compile(&code))?;
+            made.insert(path);
         }
     }
+    for part in ["play", "export"] {
+        clear(&out.join(part), &made)?;
+    }
     write(&folder.join(".godot/global_script_class_cache.cfg"), class_list(checked).as_bytes())
+}
+
+fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if std::fs::read(path).is_ok_and(|old| old == bytes) {
+        return Ok(());
+    }
+    let mut new = path.as_os_str().to_owned();
+    new.push(".new");
+    let made = path.parent().map_or(Ok(()), std::fs::create_dir_all);
+    let written = made.and_then(|()| std::fs::write(&new, bytes)).and_then(|()| std::fs::rename(&new, path));
+    written.map_err(|e| format!("can't write {}: {e}", path.display()))
+}
+
+/// Removes what was made of scripts that were deleted or renamed since.
+fn clear(folder: &Path, made: &HashSet<PathBuf>) -> Result<(), String> {
+    let Ok(entries) = std::fs::read_dir(folder) else { return Ok(()) };
+    for path in entries.flatten().map(|e| e.path()) {
+        if path.is_dir() {
+            clear(&path, made)?;
+            // Fails when something is left in it.
+            _ = std::fs::remove_dir(&path);
+        } else if !made.contains(&path) {
+            std::fs::remove_file(&path).map_err(|e| format!("can't clear {}: {e}", path.display()))?;
+        }
+    }
+    Ok(())
 }
 
 /// The runtime, with a mark for each of its own lines.
