@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Plays the test games for real: in the editor's engine, as exported Linux games and as web exports in a browser.
 #   GODOT=<engine built with engine/ember.patch> LINUX_TEMPLATE=<...> WEB_TEMPLATE=<...> tests/games.sh
+# Kiln's engine reads game.kgame instead of project.godot: set PROJECT=game.kgame for it.
 # Optional, for C#: GODOT_MONO=<official Godot 4.8 .NET> (needs the .NET 10 SDK). WAYS="play linux web stepping" picks fewer ways.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -11,7 +12,9 @@ cargo build -q || exit 1
 
 # A copy of a game with its scripts compiled.
 copy() {
-    cp -r "tests/games/$1" "$out/$2" && target/debug/ember build "$out/$2" >"$out/$2.log" || cat "$out/$2.log"
+    cp -r "tests/games/$1" "$out/$2"
+    [ -z "${PROJECT:-}" ] || mv "$out/$2/project.godot" "$out/$2/$PROJECT"
+    target/debug/ember build "$out/$2" >"$out/$2.log" || cat "$out/$2.log"
 }
 
 play() {
