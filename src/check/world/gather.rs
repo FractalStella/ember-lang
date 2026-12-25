@@ -23,6 +23,7 @@ impl<'p> World<'p> {
             private: HashMap::new(),
             autoloads: HashMap::new(),
             by_path: HashMap::new(),
+            loaded: HashMap::new(),
         };
         for e in &godot.enums {
             let owner = godot.class_ids.get(e.owner).copied();
@@ -223,14 +224,35 @@ impl<'p> World<'p> {
         let (first, rest) = name.split_once('.').map_or((name, None), |(a, b)| (a, Some(b)));
         let script = self.script(from)?;
         let inner = |outer: ClassId, name: &str| self.scripts().find(|(_, c)| c.outer == Some(outer) && c.name == name).map(|(id, _)| id);
+        let loaded = |id: ClassId| self.loaded.get(&(id, first.to_string())).copied();
         let found = inner(from, first)
-            .or_else(|| script.outer.and_then(|o| inner(o, first)))
+            .or_else(|| loaded(from))
+            .or_else(|| script.outer.and_then(|o| inner(o, first).or_else(|| loaded(o))))
             .or_else(|| self.names.get(first).copied())
             .or_else(|| self.godot.class_ids.get(first).copied())?;
         rest.map_or(Some(found), |rest| inner(found, rest))
     }
 
+    /// The scripts that others load under a name of their own.
+    fn find_loaded(&mut self) {
+        for index in 0..self.classes.len() {
+            let id = ClassId(self.first_id() + index as u32);
+            if self.classes[index].language != Language::GDScript {
+                continue;
+            }
+            let files = self.script_source(id).map(|s| s.files).unwrap_or_default();
+            for (name, path) in files {
+                let folder = self.classes[index].path.rsplit_once('/').map_or("res:/", |(folder, _)| folder);
+                let full = if path.starts_with("res://") { path } else { format!("{folder}/{path}") };
+                if let Some(class) = self.by_path.get(&full) {
+                    self.loaded.insert((id, name), *class);
+                }
+            }
+        }
+    }
+
     fn fill(&mut self, problems: &mut Problems) {
+        self.find_loaded();
         for index in 0..self.classes.len() {
             let id = ClassId(self.first_id() + index as u32);
             if self.classes[index].language == Language::Ember {

@@ -1,0 +1,13 @@
+class Thing : BaseThing
+
+int extra = 7;
+override string title() => $"Thing {level}";
+override int cost(int times = 2) => base.cost(times) + 10;
+void bump() {
+    int before = level;
+    level += 1;
+    changed.emit(before, level);
+}
+override state Wild {
+    override int mood() => base.mood() + 1;
+}

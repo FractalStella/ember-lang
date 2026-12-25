@@ -25,7 +25,7 @@ play() {
 export_game() { # <game> <preset> <file>
     local folder="$out/$1-$2"
     copy "$1" "$1-$2"
-    sed "s|LINUX_TEMPLATE|$LINUX_TEMPLATE|; s|WEB_TEMPLATE|$WEB_TEMPLATE|" tests/games/export_presets.cfg >"$folder/export_presets.cfg"
+    sed "s|LINUX_TEMPLATE|${LINUX_TEMPLATE:-}|; s|WEB_TEMPLATE|${WEB_TEMPLATE:-}|" tests/games/export_presets.cfg >"$folder/export_presets.cfg"
     mkdir -p "$folder/build"
     timeout 60 "$GODOT" --headless --path "$folder" --import >/dev/null 2>&1
     timeout 60 "$GODOT" --headless --path "$folder" --export-release "$2" "build/$3" 2>&1 | grep -a ERROR
@@ -71,13 +71,13 @@ if [[ $ways == *stepping* ]]; then
     stepping || failed=1
     ways=${ways/stepping/}
 fi
-for game in behaviour faults; do
+for game in behaviour mixture faults; do
     for way in $ways; do $way $game >"$out/$way-$game.txt" & done
 done
 [ -z "${GODOT_MONO:-}" ] || csharp >"$out/csharp.txt" &
 wait
 for way in $ways; do
-    for game in behaviour faults; do expect $way-$game "failed: 0"; done
+    for game in behaviour mixture faults; do expect $way-$game "failed: 0"; done
 done
 [ ! -f "$out/linux-faults.txt" ] || expect linux-faults "main.ember:62 car is empty or was destroyed"
 [ -z "${GODOT_MONO:-}" ] || expect csharp "C# hears the signal, trips: 2"

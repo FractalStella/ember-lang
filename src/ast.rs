@@ -373,6 +373,8 @@ pub enum ValueKind {
     },
     Lambda {
         parameters: Vec<(Id, Name)>,
+        /// The types written before the names. Only where nothing else says what is sent.
+        types: Vec<Option<TypeRef>>,
         body: Box<Body>,
     },
     /// Arms with no patterns are the `default`.

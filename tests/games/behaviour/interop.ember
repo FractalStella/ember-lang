@@ -14,6 +14,7 @@ void run() {
     Ogre ogre = new Ogre();
     same("built on gdscript", ogre.take_damage(10), 95);
     same("no name", ogre.loose(), 6);
+    same("named by preload", enemy.helper.twice(3), 6);
     enemy.free();
     ogre.free();
 }

@@ -84,6 +84,10 @@ pub fn closest<'a>(word: &str, known: impl IntoIterator<Item = &'a str>) -> Opti
     // People rarely get the first letter wrong: with another one, only a single mistake counts.
     let limit_for = |k: &str| if k.chars().next() == word.chars().next() { limit } else { 1 };
     let letters: Vec<char> = word.chars().collect();
+    // One letter is close to every other one, so that says nothing.
+    if letters.len() < 2 {
+        return None;
+    }
     let far = |k: &str| (distance(&letters, k, limit_for(k)), limit_for(k));
     known.into_iter().map(|k| (far(k), k)).filter(|((d, most), _)| d <= most && *d > 0).map(|((d, _), k)| (d, k)).min().map(|(_, k)| k)
 }

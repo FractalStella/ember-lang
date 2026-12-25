@@ -10,6 +10,8 @@ pub struct Script {
     pub is_csharp: bool,
     pub is_abstract: bool,
     pub members: Vec<Member>,
+    /// `const Runner := preload("runner.gd")`: names for other scripts.
+    pub files: Vec<(String, String)>,
     pub classes: Vec<Script>,
 }
 
@@ -58,6 +60,7 @@ fn logical_lines(text: &str) -> Vec<(usize, String)> {
         }
         let indent = line.len() - line.trim_start().len();
         let keep_text = line.trim_start().starts_with("extends") || line.trim_start().starts_with("class_name");
+        let keep_text = keep_text || line.contains("load(");
         let mut clean = String::new();
         let open_before = depth > 0;
         while let Some(c) = rest.chars().next() {
@@ -158,7 +161,12 @@ fn read_class(lines: &[(usize, String)], at: &mut usize, indent: usize) -> Scrip
                 script.classes.push(class);
             }
             "var" => add(MemberKind::Variable(written_type(after))),
-            "const" => add(MemberKind::Constant(written_type(after))),
+            "const" => {
+                add(MemberKind::Constant(written_type(after)));
+                if let Some(path) = loaded_script(after) {
+                    script.files.push((name, path));
+                }
+            }
             "signal" => add(MemberKind::Signal(parameters(after))),
             "func" => {
                 let gives =
@@ -181,6 +189,14 @@ fn read_class(lines: &[(usize, String)], at: &mut usize, indent: usize) -> Scrip
         }
     }
     script
+}
+
+/// `res://runner.gd` of `:= preload("res://runner.gd")`
+fn loaded_script(text: &str) -> Option<String> {
+    let value = text.split_once('=')?.1.trim();
+    let inside = value.strip_prefix("preload(").or_else(|| value.strip_prefix("load("))?.strip_suffix(')')?.trim();
+    let path = inside.trim_matches(['"', '\'']);
+    [".gd", ".ember"].iter().any(|end| path.ends_with(end)).then(|| path.to_string())
 }
 
 fn after_brackets(text: &str) -> &str {

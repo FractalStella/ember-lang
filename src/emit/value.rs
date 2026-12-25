@@ -222,7 +222,7 @@ impl Maker<'_, '_> {
                 unstable(self.typed_dictionary(&code.text, &pair))
             }
             ValueKind::New { arguments, fields, .. } => self.new_object(value, arguments, fields),
-            ValueKind::Lambda { parameters, body } => self.lambda(value, parameters, body),
+            ValueKind::Lambda { parameters, body, .. } => self.lambda(value, parameters, body),
             ValueKind::Switch { value: subject, arms } => self.switch_value(value, subject, arms),
             ValueKind::Group(inner) => self.value(inner),
         }

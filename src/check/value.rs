@@ -83,7 +83,7 @@ impl Checker<'_, '_> {
             ValueKind::List(items) => self.list(items, expected),
             ValueKind::Dictionary(pairs) => self.dictionary(pairs, expected),
             ValueKind::New { ty, arguments, fields } => self.new_object(value, ty, arguments, fields),
-            ValueKind::Lambda { parameters, body } => self.lambda(parameters, body, expected),
+            ValueKind::Lambda { parameters, types, body } => self.lambda(parameters, types, body, expected),
             ValueKind::Switch { value: subject, arms } => self.switch_value(value, subject, arms, expected),
             ValueKind::Group(inner) => {
                 self.inside_int = inside_int;
@@ -460,7 +460,7 @@ impl Checker<'_, '_> {
         ty
     }
 
-    fn lambda(&mut self, parameters: &[(Id, Name)], body: &Body, expected: Option<&Type>) -> Type {
+    fn lambda(&mut self, parameters: &[(Id, Name)], written: &[Option<TypeRef>], body: &Body, expected: Option<&Type>) -> Type {
         let wanted = match expected.map(|t| t.solid()) {
             Some(Type::Function(signature)) => Some(signature),
             _ => None,
@@ -472,8 +472,18 @@ impl Checker<'_, '_> {
             };
             self.error(parameters[wanted.parameters.len()].1.span, message);
         }
-        let types: Vec<Type> =
-            (0..parameters.len()).map(|i| wanted.as_ref().and_then(|w| w.parameters.get(i)).cloned().unwrap_or(Type::Variant)).collect();
+        let mut types = Vec::new();
+        for (i, written) in written.iter().enumerate() {
+            let sent = wanted.as_ref().and_then(|w| w.parameters.get(i)).cloned();
+            types.push(match (written, sent) {
+                (Some(written), Some(sent)) if sent != Type::Variant => {
+                    self.error(written.span, format!("the type is known already: write only {}", parameters[i].1.text));
+                    sent
+                }
+                (Some(written), _) => self.resolve(written),
+                (None, sent) => sent.unwrap_or(Type::Variant),
+            });
+        }
         let gives = wanted.as_ref().map(|w| w.gives.clone()).filter(|g| !g.is_unknown());
         let ty = self.later(|c| {
             let before = (std::mem::take(&mut c.function.gives), c.function.found.take(), c.function.is_every_frame);

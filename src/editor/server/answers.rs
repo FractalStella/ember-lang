@@ -85,6 +85,13 @@ impl Server<'_> {
         match method {
             "workspace/symbol" => return Ok(symbols(files, view, params.get("query").text().unwrap_or_default())),
             "ember/calls" => return Ok(calls(view, params)),
+            "ember/evaluate" => {
+                let text = params.get("text").text().unwrap_or_default();
+                return Ok(match view.evaluate(&frame(params.get("call")), text) {
+                    Ok(code) => Json::object([("code", code.into())]),
+                    Err(why) => Json::object([("why", why.into())]),
+                });
+            }
             "ember/variables" => return Ok(variables(view, params)),
             _ => {}
         }

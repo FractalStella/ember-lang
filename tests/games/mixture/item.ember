@@ -1,0 +1,17 @@
+class Item : INamed
+
+readonly string label;
+int price = 10 stays 0 to max_price { set { price = value; writes += 1; } }
+int max_price = 50;
+int writes = 0;
+static Dictionary<string, Item> known = {};
+bool is_cheap { get => price < 20; }
+
+Item(string label, int max_price = 50) {
+    this.label = label;
+    this.max_price = max_price;
+    known[label] = this;
+}
+string named() => label;
+int points(int times) => price * times;
+static Item make(string label) => new Item(label) { price = 45 };

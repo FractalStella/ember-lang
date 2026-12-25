@@ -5,6 +5,7 @@ extends RefCounted
 
 # What `await` waits for.
 class Wait:
+	@warning_ignore("unused_signal") # the code that is made emits it
 	signal done
 
 
@@ -73,19 +74,19 @@ class Clock:
 			_object = weakref(owner)
 
 
-	func after(seconds: float, in_state: bool, needs: Array, work: Callable) -> void:
-		var job := _add(seconds, in_state)
+	func after(time: float, in_state: bool, needs: Array, work: Callable) -> void:
+		var job := _add(time, in_state)
 		job.work = work
 		job.needs = needs
 
 
 	# `line` says which `every` this is: reaching the same one again starts its count over.
-	func every(line: StringName, seconds: float, in_state: bool, needs: Array, work: Callable) -> void:
+	func every(line: StringName, time: float, in_state: bool, needs: Array, work: Callable) -> void:
 		for i in range(_jobs.size() - 1, -1, -1):
 			if _jobs[i].line == line:
 				_jobs.remove_at(i)
-		var job := _add(seconds, in_state)
-		job.every = seconds
+		var job := _add(time, in_state)
+		job.every = time
 		job.repeats = true
 		job.line = line
 		job.work = work
@@ -99,10 +100,10 @@ class Clock:
 
 
 	# Whether a function with a cooldown may run now. When it may, the cooldown starts.
-	func cooled(line: StringName, seconds: float) -> bool:
+	func cooled(line: StringName, time: float) -> bool:
 		if _ready_in.get(line, 0.0) > 0.0:
 			return false
-		_ready_in[line] = seconds
+		_ready_in[line] = time
 		_start()
 		return true
 
@@ -124,7 +125,7 @@ class Clock:
 		_connections.clear()
 
 
-	func tween(object: Object, path: NodePath, to: Variant, length: float, transition: int, ease: int) -> Signal:
+	func tween(object: Object, path: NodePath, to: Variant, length: float, transition: int, easing: int) -> Signal:
 		var wait := Wait.new()
 		if not is_instance_valid(object):
 			return never()
@@ -144,7 +145,7 @@ class Clock:
 		var made := (Engine.get_main_loop() as SceneTree).create_tween()
 		if _node:
 			made.bind_node(_node)
-		made.tween_property(object, path, to, length).set_trans(transition).set_ease(ease)
+		made.tween_property(object, path, to, length).set_trans(transition).set_ease(easing)
 		running[name] = made
 		# By its id: a tween that holds itself is never freed.
 		var id := made.get_instance_id()
@@ -194,13 +195,8 @@ class Clock:
 			if _ready_in[line] <= 0.0:
 				_ready_in.erase(line)
 		var keep := self # a job may free the node, and with it this object
-		for job: Job in _jobs.duplicate():
+		for job: Job in _due(delta):
 			if job not in keep._jobs: # an earlier one left the state
-				continue
-			if job.busy:
-				continue
-			job.left -= delta
-			if job.left > 0.0:
 				continue
 			if job.repeats:
 				job.left = maxf(job.left + job.every, 0.0)
@@ -215,6 +211,23 @@ class Clock:
 			if keep._is_gone():
 				return
 		_stop_if_idle()
+
+
+	# Those whose time is over, the earliest first: in a slow frame several end at once, and one that leaves the state
+	# must not come before one that should have run earlier.
+	func _due(delta: float) -> Array[Job]:
+		var due: Array[Job] = []
+		for job in _jobs:
+			if job.busy:
+				continue
+			job.left -= delta
+			if job.left > 0.0:
+				continue
+			var place := due.size()
+			while place > 0 and due[place - 1].left > job.left:
+				place -= 1
+			due.insert(place, job)
+		return due
 
 
 	func _run(job: Job) -> void:

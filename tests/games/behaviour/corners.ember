@@ -46,6 +46,8 @@ void run() {
     counting();
     same("left out constants", left_out(1, last: 5), "1 1 9 (0.0, 1.0, 0.0) 5");
     anything();
+    nobody_reads();
+    typed_by_hand();
     own_set = 5;
     same("filling a field in its own set", [own_set, sets], [6, 1]);
     same("readonly filled by the constructor", filled.value, 1);
@@ -114,6 +116,21 @@ void counting() {
     count++;
     int sure = count;
     same("+= keeps it known", sure, 6);
+}
+
+// `_` is no variable: there can be more of them, also inside each other.
+void nobody_reads() {
+    int times = 0;
+    Func<int, int, int, int> last = (_, _, c) => c;
+    for (int _ in 2) {
+        for (int _ in 3) times++;
+    }
+    same("more than one _", [last(1, 2, 3), times], [3, 6]);
+}
+
+void typed_by_hand() {
+    Callable add = (int a, string b, int[] c) => $"{a + 1}{b}{c.size()}";
+    same("types in a small function", add.call(1, "x", [4, 5]), "2x2");
 }
 
 void anything() {

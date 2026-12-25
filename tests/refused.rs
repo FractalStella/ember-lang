@@ -88,3 +88,36 @@ fn allowed() {
     let level = "[gd_scene format=3]\n\n[ext_resource type=\"PackedScene\" path=\"res://base.tscn\" id=\"1\"]\n[ext_resource type=\"Script\" path=\"res://test.ember\" id=\"2\"]\n\n[node name=\"Level\" instance=ExtResource(\"1\")]\nscript = ExtResource(\"2\")\n";
     expect(&[("base.tscn", base), ("level.tscn", level), ("test.ember", "class Test : Node\nvoid ready() => %Knob.hide();")]);
 }
+
+#[test]
+fn types_of_small_functions() {
+    expect_in_class("void f(Callable c) => c.call((int x, _) => print(x + 1));");
+    expect_in_class("void f(Callable c) => c.call((_, x) => print(_));  //! there is no \"_\" here");
+}
+
+#[test]
+fn names_that_are_close() {
+    expect_in_class("void f(Vector2 v) => print(v.lenght());  //! Vector2 has no \"lenght\", did you mean length?");
+    expect_in_class("void f(Node n) => n.queue_fre();  //! Node has no function \"queue_fre\", did you mean queue_free?");
+}
+
+/// Words from other languages say what to do instead of causing a row of other messages.
+#[test]
+fn words_of_other_languages() {
+    expect_in_class("virtual void f() => print(1);  //! every function can be overridden already: leave virtual out");
+    expect_in_class("async void f() => await 1s;  //! every function can use await already: leave async out");
+}
+
+/// What is being typed doesn't make the good line below it wrong.
+#[test]
+fn a_name_still_to_come() {
+    expect_in_class("void f(Node n) {\n    n.  //! a name is missing after the dot\n    print(\"good\");\n}");
+    expect_in_class("void f(Node n) {\n    n.get_parent().\n        queue_free();\n}");
+}
+
+#[test]
+fn time_from_a_call() {
+    expect_in_class(
+        "float wait() => 1.0;\nvoid f() {\n    cooldown wait();  //! put the time in brackets: cooldown (wait(...))\n    cooldown_ok();\n}\nvoid cooldown_ok() {\n    cooldown (wait());\n}",
+    );
+}

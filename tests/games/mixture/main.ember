@@ -1,0 +1,186 @@
+class Main : Node
+
+int failed = 0;
+int match = 3;
+int func = 4;
+int pass = 5;
+string signal_name = "x";
+Dictionary<string, int[]> lists = { "a": [1, 2], "b": [] };
+enum Flavor { Sweet, Sour = 5, Salty }
+static int made = 0;
+readonly int[] numbers = [4, 2, 9];
+int waits_number = 0;
+
+void same(string what, Variant got, Variant wanted) {
+    if (str(got) != str(wanted)) { failed++; print($"WRONG {what}: {got} not {wanted}"); }
+}
+
+void ready() {
+    names();
+    texts();
+    loops();
+    inheritance();
+    switches();
+    nulls();
+    lambdas();
+    dictionaries();
+    enums();
+    await waits();
+    Extra extra = new Extra(this);
+    add_child(extra);
+    await extra.run();
+    print($"failed: {failed}");
+    get_tree().quit();
+}
+
+void names() {
+    int var_ = 1;
+    int range = 2;
+    int print_count = 3;
+    int self_ = 4;
+    int super_ = 5;
+    int extends = 6;
+    int elif = 7;
+    int preload = 8;
+    int breakpoint = 9;
+    int tr = 10;
+    int assert = 11;
+    same("names", var_ + range + print_count + self_ + super_ + extends + elif + preload + breakpoint + tr + assert + match + func + pass, 78);
+}
+
+void texts() {
+    int n = 3;
+    string who = "Ada";
+    same("nested", $"{(n > 2 ? $"big {who}" : "small")}!", "big Ada!");
+    same("float", $"{1.5 * 2:0.00}", "3.00");
+    same("quote", "a\"b\\c\n".length(), 6);
+    same("percent", "100%", "100%");
+    same("emoji", "🔥é".length(), 2);
+    who += "!";
+    who += str(n);
+    same("+=", who, "Ada!3");
+    same("index", who[0], "A");
+}
+
+void loops() {
+    int total = 0;
+    for (int i in 10) {
+        if (i == 3) continue;
+        if (i == 6) break;
+        total += i;
+    }
+    same("for", total, 12);
+    int down = 3;
+    while (down > 0) { down--; if (down == 1) continue; total += down; }
+    same("while", total, 14);
+    int found = 0;
+    for (string key, int[] list in lists) { found += list.size() + key.length(); }
+    same("pairs", found, 4);
+    for (int x in numbers.where(v => v > 3)) for (int y in 2) found += x * y;
+    same("nested for", found, 17);
+    Func<int>[] later = [];
+    for (int i in 3) { int copy = i; later.append(() => copy); }
+    same("captured copy", $"{later[0]()}{later[2]()}", "02");
+}
+
+void inheritance() {
+    Thing thing = new Thing();
+    add_child(thing);
+    int heard = 0;
+    thing.changed.connect((_, to) => heard += to);
+    thing.bump();
+    same("signal", heard, 2);
+    same("override", thing.cost(), 14);
+    same("override default", thing.cost(3), 16);
+    same("abstract", thing.title(), "Thing 2");
+    same("no state", thing.mood(), -1);
+    thing.calm_down();
+    same("state", thing.mood(), 1);
+    thing.go_wild();
+    same("state over", thing.mood(), 100);
+    thing.calm_down();
+    same("exit", thing.ticks_all, 11);
+    BaseThing plain = thing;
+    if (plain is Thing) same("smart", plain.extra, 7);
+    else same("smart", 0, 1);
+    thing.queue_free();
+}
+
+void switches() {
+    string out = "";
+    for (int i in 5) {
+        switch (i) {
+            0, 1 => out += "a";
+            2 => { out += "b"; if (out.length() > 1) break; out += "never"; }
+            default => out += i > 3 ? "d" : "c";
+        }
+    }
+    same("switch", out, "aabcd");
+    string word = switch (out.length()) { 5 => out.length() > 9 ? "x" : "five", default => "other" };
+    same("switch value", word, "five");
+    Variant any = Vector2(1, 2);
+    string kind = any is Vector2 ? "v" : "n";
+    same("is value", kind, "v");
+}
+
+void nulls() {
+    Node? none = null;
+    Node some = this;
+    same("fallback", (none ?? some) == this, true);
+    same("safe", none?.get_child_count() ?? 77, 77);
+    int? maybe = null;
+    int sure = maybe ?? 4;
+    same("int fallback", sure, 4);
+    Node other = none else return;
+    print("WRONG went on", other);
+}
+
+void lambdas() {
+    Func<int, int> fact = n => n;
+    fact = n => n <= 1 ? 1 : n * 2;
+    same("func", fact(5), 10);
+    Action<int, string> act = (a, b) => { made += a; signal_name += b; };
+    act(2, "y");
+    same("action", $"{made}{signal_name}", "2xy");
+    int[] sorted = numbers.duplicate();
+    sorted.sort_custom((a, b) => a > b);
+    same("sort", sorted, "[9, 4, 2]");
+    int counter = 0;
+    Action outer = () => { Action inner = () => counter++; inner(); inner(); };
+    outer();
+    same("nested capture", counter, 2);
+}
+
+void dictionaries() {
+    lists["c"] = [7];
+    lists["a"].append(3);
+    lists["a"][0] += 10;
+    same("deep", lists, "{ \"a\": [11, 2, 3], \"b\": [], \"c\": [7] }");
+    Dictionary<Flavor, string> by = { Flavor.Sour: "s" };
+    same("enum key", by[Flavor.Sour], "s");
+    same("get", by.get(Flavor.Salty) ?? "none", "none");
+    Vector2 v = Vector2(1, 2);
+    v.x += 4;
+    same("vector", v, Vector2(5, 2));
+    Vector2[] vs = [v];
+    vs[0].y = 9;
+    same("vector in list", vs[0], Vector2(5, 9));
+}
+
+void enums() {
+    Flavor f = Flavor.Salty;
+    same("enum text", $"{f} {int(f)}", "Salty 6");
+    int bits = 0b101 | 1 << 1;
+    same("bits", bits & ~1, 6);
+    same("order", 2 + 3 * 4 % 5 - -1, 5);
+    same("not in", 3 not in [1, 2], true);
+}
+
+int slow(int n) { await 0.02s; return n * 2; }
+
+void waits() {
+    waits_number = await slow(4);
+    same("await value", waits_number, 8);
+    waits_number += await slow(1) + await slow(2);
+    same("two awaits", waits_number, 14);
+}

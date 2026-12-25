@@ -5,7 +5,7 @@ use super::notes::Use;
 use super::world::{self, Language, MemberKind};
 use super::{Checker, linq};
 use crate::ast::*;
-use crate::source::Span;
+use crate::source::{Span, closest};
 use crate::types::{ClassId, Signature, Type};
 use std::sync::Arc;
 
@@ -117,7 +117,9 @@ impl Checker<'_, '_> {
                 }
                 let Some(ty) = self.value_member(target, &name.text) else {
                     let what = if matches!(target, Type::Function(_)) { "a function".into() } else { self.world.type_name(target) };
-                    self.error(name.span, format!("{what} has no \"{}\"", name.text));
+                    let known = godot_value(target).and_then(|v| self.world.godot.values.get(v));
+                    let hint = near(&name.text, known.iter().flat_map(|v| v.members.keys().copied()));
+                    self.error(name.span, format!("{what} has no \"{}\"{hint}", name.text));
                     return Type::Unknown;
                 };
                 self.note().uses.insert(value.id, Use::ValueMember);
@@ -128,19 +130,7 @@ impl Checker<'_, '_> {
 
     /// The members of Godot's values, with the right types filled in for lists and dictionaries.
     pub(super) fn value_member(&self, target: &Type, name: &str) -> Option<Type> {
-        let godot_name = match target {
-            Type::Text => "String",
-            Type::List(_) => "Array",
-            Type::Dictionary(_) => "Dictionary",
-            Type::Int => "int",
-            Type::Float => "float",
-            Type::Bool => "bool",
-            Type::Signal(_) => "Signal",
-            Type::Function(_) => "Callable",
-            Type::Value(name) => name,
-            _ => return None,
-        };
-        let member = self.world.godot.values.get(godot_name)?.members.get(name)?;
+        let member = self.world.godot.values.get(godot_value(target)?)?.members.get(name)?;
         let ty = self.member_type(&world::from_godot(name, None, member));
         let Type::Function(signature) = &ty else { return Some(ty) };
         let mut signature = (**signature).clone();
@@ -177,7 +167,11 @@ impl Checker<'_, '_> {
         let after = &self.world.project.sources[self.file].text[value.span.end as usize..];
         let what = if after.starts_with('(') { "function" } else { "field" };
         let habit = self.world.parent_godot_class(class).is_some_and(|g| self.world.godot.callback(g, &name.text).is_some());
-        let hint = if habit { ": Godot calls that one itself" } else { "" };
+        let hint = if habit {
+            ": Godot calls that one itself".to_string()
+        } else {
+            near(&name.text, self.world.member_names(class).iter().map(|n| n.as_str()))
+        };
         self.error(name.span, format!("{} has no {what} \"{}\"{hint}", self.world.class_name(class), name.text));
     }
 
@@ -202,7 +196,8 @@ impl Checker<'_, '_> {
                     "keys" => Type::list(Type::Text),
                     "size" => Type::Int,
                     _ => {
-                        self.error(name.span, format!("{} has no value \"{}\"", e.name, name.text));
+                        let hint = near(&name.text, e.values.iter().map(|v| v.as_str()));
+                        self.error(name.span, format!("{} has no value \"{}\"{hint}", e.name, name.text));
                         return Type::Unknown;
                     }
                 };
@@ -349,6 +344,27 @@ impl Checker<'_, '_> {
     pub(super) fn language(&self, class: ClassId) -> Option<Language> {
         self.world.script(class).map(|c| c.language)
     }
+}
+
+/// What Godot calls the type of a value.
+fn godot_value(ty: &Type) -> Option<&'static str> {
+    Some(match ty {
+        Type::Text => "String",
+        Type::List(_) => "Array",
+        Type::Dictionary(_) => "Dictionary",
+        Type::Int => "int",
+        Type::Float => "float",
+        Type::Bool => "bool",
+        Type::Signal(_) => "Signal",
+        Type::Function(_) => "Callable",
+        Type::Value(name) => name,
+        _ => return None,
+    })
+}
+
+/// The end of a message about a mistyped name.
+fn near<'a>(name: &str, known: impl IntoIterator<Item = &'a str>) -> String {
+    closest(name, known).map(|k| format!(", did you mean {k}?")).unwrap_or_default()
 }
 
 /// Whether a `?.` comes earlier in the same chain, so the rest is skipped with it.

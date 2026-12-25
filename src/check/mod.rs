@@ -261,7 +261,9 @@ impl<'w, 'p> Checker<'w, 'p> {
                 self.warn(name.span, "same_name", format!("{} hides the field with the same name", name.text));
             }
         }
-        self.note().locals.insert(id, notes::Local { name: name.text.clone(), ty: ty.clone(), is_shared: false });
+        // `_` is for what nobody needs: there can be more of them, and none can be read.
+        let known = if name.text == "_" { format!("__unused_{id}") } else { name.text.clone() };
+        self.note().locals.insert(id, notes::Local { name: known.clone(), ty: ty.clone(), is_shared: false });
         let variable = Variable {
             id,
             ty,
@@ -271,10 +273,10 @@ impl<'w, 'p> Checker<'w, 'p> {
             is_used: false,
             is_captured: false,
             is_changed: false,
-            may_be_unused: name.text.starts_with('_'),
+            may_be_unused: known.starts_with('_'),
             limits: None,
         };
-        self.scopes.last_mut().expect("a function has a scope").insert(name.text.clone(), variable);
+        self.scopes.last_mut().expect("a function has a scope").insert(known, variable);
     }
 
     fn is_field(&self, name: &str) -> bool {

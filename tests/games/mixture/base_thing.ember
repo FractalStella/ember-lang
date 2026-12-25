@@ -1,0 +1,22 @@
+abstract class BaseThing : Node2D
+
+signal changed(int from, int to);
+protected int level = 1 stays 0 to 5;
+abstract string title();
+int cost(int times = 2) => level * times;
+
+int ticks_all = 0;
+int mood() => -1;
+void calm_down() { go Calm; }
+void go_wild() { go Wild; }
+
+state Calm {
+    int ticks = 0;
+    void enter() => ticks = 1;
+    int mood() => ticks;
+}
+state Wild {
+    void enter() { ticks_all += 10; }
+    int mood() => 99;
+    void exit() => ticks_all += 1;
+}

@@ -173,7 +173,7 @@ fn hover_has_the_problem_and_its_colours() {
     let block = &shown.get("blocks").list()[0];
     assert_eq!(block.get("kind").text(), Some("error"), "{shown}");
     let parts: Vec<_> = block.get("parts").list().iter().map(|p| (p.get("text").text().unwrap(), p.get("colour").text())).collect();
-    assert_eq!(parts, [("Enemy", Some("class")), (" has no function \"", None), ("hot", Some("method")), ("\"", None)]);
+    assert_eq!(parts, [("Enemy", Some("class")), (" has no function \"", None), ("hot", Some("method")), ("\", did you mean hit?", None)]);
     assert!(editor.ask("ember/hover", editor.at("door.ember", &text, "5)")).is_null());
 }
 

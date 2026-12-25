@@ -1,0 +1,4 @@
+interface INamed {
+    string named();
+    int points(int times);
+}

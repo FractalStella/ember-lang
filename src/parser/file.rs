@@ -190,6 +190,8 @@ impl Parser<'_> {
                 "override" => m.is_override = true,
                 "abstract" => m.is_abstract = true,
                 "public" => self.error(self.here(), "everything is public already: leave it out"),
+                "virtual" => self.error(self.here(), "every function can be overridden already: leave virtual out"),
+                "async" => self.error(self.here(), "every function can use await already: leave async out"),
                 _ => return m,
             }
             self.next();

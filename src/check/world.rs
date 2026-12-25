@@ -141,6 +141,8 @@ pub struct World<'p> {
     pub autoloads: HashMap<String, Type>,
     /// The main class of each script.
     pub by_path: HashMap<String, ClassId>,
+    /// The names GDScript gives to scripts it loads, by the class they stand in.
+    loaded: HashMap<(ClassId, String), ClassId>,
 }
 
 /// Where a name is used: decides which names can be seen.
