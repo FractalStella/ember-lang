@@ -20,7 +20,7 @@ use crate::check::world::{Language, World};
 use crate::types::{ClassId, Type};
 use crate::walk::{self, Part};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const RUNTIME: &str = include_str!("../../runtime/ember.gd");
 const RUNTIME_PATH: &str = "res://.godot/ember/runtime.gd";
@@ -177,21 +177,25 @@ pub fn build(checked: &Checked, folder: &Path) -> Result<Vec<String>, String> {
     write(&out.join("runtime.gd"), RUNTIME.as_bytes())?;
     write(&out.join("runtime.gdc"), &gdc::compile(&numbered(RUNTIME)))?;
     let plan = plan(checked);
-    let mut made = HashSet::new();
-    let mut changed = Vec::new();
+    // All of it before the first is written: a fault in here then leaves the last build whole.
+    let mut made = Vec::new();
     for (file, source) in checked.world.project.sources.iter().enumerate() {
         let short = source.path.trim_start_matches("res://");
         for (part, for_export) in [("play", false), ("export", true)] {
             let code = file_text(checked, &plan, file, for_export);
-            let path = out.join(part).join(format!("{short}.gdc"));
-            if write(&path, &gdc::compile(&code))? && !for_export {
-                changed.push(source.path.clone());
-            }
-            made.insert(path);
+            made.push((out.join(part).join(format!("{short}.gdc")), gdc::compile(&code), &source.path, for_export));
         }
     }
+    // First, since `player.ember` and `Player.ember` are the same file on Windows.
+    let paths: HashSet<&Path> = made.iter().map(|(path, ..)| path.as_path()).collect();
     for part in ["play", "export"] {
-        clear(&out.join(part), &made)?;
+        clear(&out.join(part), &paths)?;
+    }
+    let mut changed = Vec::new();
+    for (path, bytes, script, for_export) in &made {
+        if write(path, bytes)? && !for_export {
+            changed.push((*script).clone());
+        }
     }
     write(&folder.join(".godot/global_script_class_cache.cfg"), class_list(checked).as_bytes())?;
     Ok(changed)
@@ -210,15 +214,19 @@ fn write(path: &Path, bytes: &[u8]) -> Result<bool, String> {
 }
 
 /// Removes what was made of scripts that were deleted or renamed since.
-fn clear(folder: &Path, made: &HashSet<PathBuf>) -> Result<(), String> {
+fn clear(folder: &Path, made: &HashSet<&Path>) -> Result<(), String> {
     let Ok(entries) = std::fs::read_dir(folder) else { return Ok(()) };
-    for path in entries.flatten().map(|e| e.path()) {
-        if path.is_dir() {
+    for entry in entries.flatten() {
+        let path = entry.path();
+        // Not `path.is_dir()`: that follows a link, and out of the game's folder.
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             clear(&path, made)?;
             // Fails when something is left in it.
             _ = std::fs::remove_dir(&path);
-        } else if !made.contains(&path) {
-            std::fs::remove_file(&path).map_err(|e| format!("can't clear {}: {e}", path.display()))?;
+        } else if !made.contains(path.as_path()) {
+            // Windows removes a link to a folder only as a folder.
+            let gone = std::fs::remove_file(&path).or_else(|e| std::fs::remove_dir(&path).map_err(|_| e));
+            gone.map_err(|e| format!("can't clear {}: {e}", path.display()))?;
         }
     }
     Ok(())
