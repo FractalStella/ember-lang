@@ -8,6 +8,9 @@ use crate::ast::{File, Id, Name, TypeKind, TypeRef};
 use crate::lexer::{self, Comment, Kind, Token};
 use crate::source::{Problem, Span};
 
+/// How the problem of a missing sign, value or type ends.
+pub const MISSING: &str = " is missing here";
+
 /// Words that can't be a name.
 pub const RESERVED: &[&str] = &[
     "abstract",
@@ -189,7 +192,7 @@ impl Parser<'_> {
         let found = self.eat(sign);
         if !found {
             let end = self.before().end;
-            self.error(Span { start: end.saturating_sub(1), end }, format!("{sign} is missing here"));
+            self.error(Span { start: end.saturating_sub(1), end }, format!("{sign}{MISSING}"));
         }
         found
     }

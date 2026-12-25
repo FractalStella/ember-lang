@@ -233,7 +233,10 @@ impl Checker<'_, '_> {
             "str" => Some("$\"{value}\""),
             "yield" => Some("await"),
             "Mathf" | "Math" => Some("the function alone, like sin(x)"),
-            "Debug" | "Console" => Some("print(...)"),
+            "Debug" | "Console" | "GD" => Some("print(...)"),
+            "Random" => Some("randi_range(1, 6) or randf_range(0.0, 1.0)"),
+            "elif" => Some("else if"),
+            "try" | "throw" => Some("check or an if: a mistake never stops the game"),
             _ => None,
         };
         if let Some(habit) = habit {
@@ -244,6 +247,7 @@ impl Checker<'_, '_> {
         known.extend(self.world.class_names().map(|n| n.to_string()));
         known.extend(self.world.autoloads.keys().cloned());
         known.extend(self.world.godot.globals.keys().map(|k| k.to_string()));
+        known.extend(self.world.godot.values.keys().map(|k| k.to_string()));
         let hint = closest(name, known.iter().map(|k| k.as_str())).map(|k| format!(", did you mean {k}?")).unwrap_or_default();
         self.error(span, format!("there is no \"{name}\" here{hint}"));
     }

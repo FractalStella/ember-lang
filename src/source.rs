@@ -81,24 +81,30 @@ impl Problem {
 /// The known word closest to a mistyped one, when it is close enough to be what was meant.
 pub fn closest<'a>(word: &str, known: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
     let limit = (word.chars().count() / 3).clamp(1, 3);
-    // People rarely get the first letter wrong: with another one, only a single mistake counts.
-    let limit_for = |k: &str| if k.chars().next() == word.chars().next() { limit } else { 1 };
-    let letters: Vec<char> = word.chars().collect();
+    // C# writes GetNode and Vector2I where Godot writes get_node and Vector2i: capitals and `_` are no mistakes.
+    let plain = |name: &str| name.chars().filter(|c| *c != '_').flat_map(char::to_lowercase).collect::<Vec<char>>();
+    let letters = plain(word);
     // One letter is close to every other one, so that says nothing.
     if letters.len() < 2 {
         return None;
     }
-    let far = |k: &str| (distance(&letters, k, limit_for(k)), limit_for(k));
-    known.into_iter().map(|k| (far(k), k)).filter(|((d, most), _)| d <= most && *d > 0).map(|((d, _), k)| (d, k)).min().map(|(_, k)| k)
+    let exact: Vec<char> = word.chars().collect();
+    let far = |k: &'a str| -> Option<(usize, usize, &'a str)> {
+        let name = plain(k);
+        // People rarely get the first letter wrong: with another one, only a single mistake counts.
+        let most = if name.first() == letters.first() { limit } else { 1 };
+        let wrong = distance(&letters, &name, most);
+        (wrong <= most).then(|| (wrong, distance(&exact, &k.chars().collect::<Vec<char>>(), exact.len()), k))
+    };
+    known.into_iter().filter(|k| *k != word).filter_map(far).min().map(|(_, _, k)| k)
 }
 
 /// How many letters to add, remove, change or swap. Gives `limit + 1` when it is more than the limit.
-fn distance(a: &[char], b: &str, limit: usize) -> usize {
+fn distance(a: &[char], b: &[char], limit: usize) -> usize {
     // A mistyped name is compared with thousands: most are ruled out by their length alone.
-    if a.len().abs_diff(b.chars().count()) > limit {
+    if a.len().abs_diff(b.len()) > limit {
         return limit + 1;
     }
-    let b: Vec<char> = b.chars().collect();
     let mut before = vec![0; b.len() + 1];
     let mut last: Vec<usize> = (0..=b.len()).collect();
     for i in 1..=a.len() {

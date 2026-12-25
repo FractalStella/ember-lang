@@ -340,7 +340,20 @@ impl Parser<'_> {
             Kind::Sign("%") => return self.unique_node(),
             Kind::Sign("(") => {
                 self.next();
+                let plain = self.word_at(0).filter(|w| matches!(*w, "int" | "float" | "bool" | "string")).map(str::to_string);
+                if let Some(ty) = plain.filter(|_| self.sign_at(1, ")")) {
+                    self.error(start, format!("write {ty}(...)"));
+                    self.next();
+                    self.next();
+                    return self.postfix();
+                }
                 let value = Box::new(self.free_value());
+                if self.is_sign(",") {
+                    self.error(self.here(), "( ) holds one value: write Vector2(1, 2) or [1, 2]");
+                    while self.eat(",") {
+                        self.free_value();
+                    }
+                }
                 self.expect(")");
                 return self.make(start, ValueKind::Group(value));
             }

@@ -87,6 +87,7 @@ pub fn check<'p>(project: &'p Project, godot: &'p Godot) -> Checked<'p> {
     let (mut problems, notes) = (checker.problems, checker.notes);
     for (source, list) in project.sources.iter().zip(&mut problems.files) {
         list.retain(|p| !is_silenced(source, p, project));
+        keep_causes(source, list);
         for problem in list.iter_mut() {
             if let Level::Warning(name) = problem.level
                 && project.settings.warnings.get(name).is_some_and(|w| w == "error")
@@ -97,6 +98,26 @@ pub fn check<'p>(project: &'p Project, godot: &'p Godot) -> Checked<'p> {
         list.sort_by_key(|p| p.span.start);
     }
     Checked { world, notes, problems }
+}
+
+/// A line that can't be read gives one problem. The others only follow from it: the reader is lost, and the checks see half
+/// a line.
+fn keep_causes(source: &crate::project::Source, list: &mut Vec<Problem>) {
+    let line = |p: &Problem| source.lines.line(p.span.start);
+    let mut causes = std::collections::HashMap::new();
+    for problem in &source.parsed.problems {
+        causes.entry(line(problem)).or_insert(problem);
+    }
+    let causes: std::collections::HashMap<_, Problem> = causes
+        .into_iter()
+        .map(|(at, first)| {
+            // A missing sign is often only where the reader noticed; a wrong word before it says more.
+            let before = list.iter().filter(|p| p.is_error() && line(p) == at && p.span.start < first.span.start);
+            let cause = before.min_by_key(|p| p.span.start).filter(|_| first.message.ends_with(crate::parser::MISSING));
+            (at, cause.unwrap_or(first).clone())
+        })
+        .collect();
+    list.retain(|p| causes.get(&line(p)).is_none_or(|cause| cause == p));
 }
 
 /// `// ignore: name` on the same line, or `off` in the project's settings.
@@ -208,7 +229,11 @@ struct Checker<'w, 'p> {
 
 impl<'w, 'p> Checker<'w, 'p> {
     fn error(&mut self, span: Span, message: impl Into<String>) {
-        self.problems.add(self.file, Problem::error(span, message));
+        // One error per place, as when reading: the first is the cause.
+        let known = self.problems.files.get(self.file).is_some_and(|list| list.iter().any(|p| p.is_error() && p.span == span));
+        if !known {
+            self.problems.add(self.file, Problem::error(span, message));
+        }
     }
 
     fn warn(&mut self, span: Span, name: &'static str, message: impl Into<String>) {

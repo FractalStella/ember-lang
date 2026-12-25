@@ -396,6 +396,7 @@ impl<'p> World<'p> {
             "Array" => Some("Variant[]"),
             "double" => Some("float"),
             "var" => Some("the type"),
+            "func" | "def" | "function" => Some("void name() { }"),
             "GameObject" => Some("Node3D"),
             _ => None,
         };

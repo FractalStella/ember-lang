@@ -118,7 +118,9 @@ impl Checker<'_, '_> {
                 let Some(ty) = self.value_member(target, &name.text) else {
                     let what = if matches!(target, Type::Function(_)) { "a function".into() } else { self.world.type_name(target) };
                     let known = godot_value(target).and_then(|v| self.world.godot.values.get(v));
-                    let hint = near(&name.text, known.iter().flat_map(|v| v.members.keys().copied()));
+                    let hint = known.and_then(|v| csharp_name(&name.text).iter().find(|n| v.members.contains_key(**n)));
+                    let hint = hint.map(|n| format!(", did you mean {n}?"));
+                    let hint = hint.unwrap_or_else(|| near(&name.text, known.iter().flat_map(|v| v.members.keys().copied())));
                     self.error(name.span, format!("{what} has no \"{}\"{hint}", name.text));
                     return Type::Unknown;
                 };
@@ -206,10 +208,12 @@ impl Checker<'_, '_> {
             Type::Unknown => Type::Unknown,
             _ => {
                 let godot_name = if *target == Type::Text { "String".to_string() } else { self.world.type_name(target) };
-                let member = self.world.godot.values.get(godot_name.as_str()).and_then(|v| v.members.get(name.text.as_str()));
+                let known = self.world.godot.values.get(godot_name.as_str());
+                let member = known.and_then(|v| v.members.get(name.text.as_str()));
                 let member = member.map(|m| world::from_godot(&name.text, None, m)).filter(|m| m.is_static);
                 let Some(member) = member else {
-                    self.error(name.span, format!("{} has no \"{}\"", self.world.type_name(target), name.text));
+                    let hint = near(&name.text, known.iter().flat_map(|v| v.members.keys().copied()));
+                    self.error(name.span, format!("{} has no \"{}\"{hint}", self.world.type_name(target), name.text));
                     return Type::Unknown;
                 };
                 self.note().uses.insert(value.id, Use::ValueMember);
@@ -360,6 +364,19 @@ fn godot_value(ty: &Type) -> Option<&'static str> {
         Type::Value(name) => name,
         _ => return None,
     })
+}
+
+/// What Godot calls something that C# has under a quite different name.
+fn csharp_name(name: &str) -> &'static [&'static str] {
+    match name {
+        "Add" => &["append"],
+        "AddRange" => &["append_array"],
+        "Count" | "Length" => &["size", "length"],
+        "Contains" | "ContainsKey" => &["has", "contains"],
+        "IndexOf" => &["find"],
+        "Remove" => &["erase"],
+        _ => &[],
+    }
 }
 
 /// The end of a message about a mistyped name.
