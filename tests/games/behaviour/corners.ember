@@ -49,7 +49,7 @@ void run() {
     own_set = 5;
     same("filling a field in its own set", [own_set, sets], [6, 1]);
     same("readonly filled by the constructor", filled.value, 1);
-    await wait_static();
+    await wait_static(get_process_delta_time());
     await fast();
     in_states();
 }
@@ -156,8 +156,9 @@ state Busy {
     void busy_fill(int to) => tripled = to;
 }
 
-static void wait_static() {
-    int before = Time.get_ticks_msec();
+// Godot counts the running frame as waited, so after a slow frame a wait ends early by that much.
+static void wait_static(float frame) {
+    float before = Time.get_ticks_msec() - frame * 1000.0;
     await 0.05s;
     Tester.same("corners await in a static function", Time.get_ticks_msec() - before >= 40, true);
 }
