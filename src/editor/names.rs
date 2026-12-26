@@ -372,7 +372,10 @@ impl<'p> Reader<'_, 'p> {
             ValueKind::Node { path, unique } => self.node(value.span, path, *unique),
             ValueKind::Is { ty, .. } | ValueKind::As { ty, .. } => self.ty(ty),
             ValueKind::AwaitTween(tween) => tween.with.iter().for_each(|w| self.add(w, Thing::Ember(w.text.clone()))),
-            ValueKind::Lambda { parameters, .. } => parameters.iter().for_each(|(id, name)| self.variable(name, *id)),
+            ValueKind::Lambda { parameters, types, .. } => {
+                parameters.iter().for_each(|(id, name)| self.variable(name, *id));
+                types.iter().flatten().for_each(|ty| self.ty(ty));
+            }
             ValueKind::New { ty, arguments, fields } => {
                 self.ty(ty);
                 let Some(class) = self.checked.notes[self.file].ty(value.id).class() else { return };

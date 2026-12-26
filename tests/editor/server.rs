@@ -192,6 +192,19 @@ fn renames_in_every_language() {
 }
 
 #[test]
+fn renames_a_class_in_a_short_function() {
+    let door = DOOR.replace("guard?.hit(5); // «é» 😀", "Action<Enemy> strike = (Enemy e) => e.hit(5);\n    strike(guard!);");
+    let mut editor = Editor::start("rename short", &[("enemy.ember", ENEMY), ("door.ember", &door)]);
+    editor.open("enemy.ember", ENEMY);
+    let place = editor.at("enemy.ember", ENEMY, "Enemy");
+    let answer = editor.ask("textDocument/rename", place.with("newName", "Foe"));
+    let Json::Object(changes) = answer.get("changes") else { panic!("{answer}") };
+    let (_, edits) = changes.iter().find(|(uri, _)| uri.ends_with("door.ember")).unwrap();
+    let short = edits.list().iter().filter(|e| e.get("range").get("start").get("line").number() == Some(5)).count();
+    assert_eq!(short, 2, "{edits}");
+}
+
+#[test]
 fn jumps_to_code_and_to_help() {
     let mut editor = Editor::start("jump", &[("enemy.ember", ENEMY), ("door.ember", DOOR)]);
     editor.open("door.ember", DOOR);
