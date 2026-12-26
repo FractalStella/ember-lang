@@ -347,9 +347,9 @@ impl Checker<'_, '_> {
         matches!(self.member_type(member), Type::Class(_)) && member.owner.is_none_or(|owner| self.world.script(owner).is_none())
     }
 
-    /// Only for a line right in the function: one inside an `if` waits for its moment.
+    /// Only for a line right in the function: one inside an `if` waits for its moment. A body behind `=>` has one scope less.
     pub(super) fn warn_every_frame(&mut self, span: Span, word: &str) {
-        if self.function.is_every_frame && self.function.depth == 0 && self.scopes.len() == 2 {
+        if self.function.is_every_frame && self.function.depth == 0 && self.scopes.len() <= 2 {
             let name = self.function.name.clone();
             self.warn(span, "every_frame", format!("{name}() runs every frame, so this {word} starts again each time"));
         }

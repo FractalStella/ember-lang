@@ -125,12 +125,17 @@ fn every_frame() {
     expect_in_class(
         "void process(float delta) {\nrotate_y(delta);\nafter 1s print(1);  //? every_frame: process() runs every frame, so this after starts again each time\n}",
     );
+    expect_in_class(
+        "void process(float delta) => await 1s;  //? every_frame: process() runs every frame, so this await starts again each time",
+    );
 }
 
 /// Inside an `if` a tween or a wait has its own moment.
 #[test]
 fn every_frame_only_directly() {
-    expect_in_class("void process(float delta) {\nrotate_y(delta);\nif (position.y < 0.0) {\nafter 1s print(1);\ntween position.y to 1.0 in 1s;\n}\n}");
+    expect_in_class(
+        "void process(float delta) {\nrotate_y(delta);\nif (position.y < 0.0) {\nafter 1s print(1);\ntween position.y to 1.0 in 1s;\n}\n}",
+    );
 }
 
 #[test]
@@ -146,12 +151,16 @@ fn given_parameters() {
 /// Resources that the engine holds are often empty, and their type doesn't say so.
 #[test]
 fn engine_resources_may_be_empty() {
-    expect_in_class("void test(WorldEnvironment world) {\nEnvironment found = world.environment else return;\nprint(found.sky?.sky_material);\n}");
+    expect_in_class(
+        "void test(WorldEnvironment world) {\nEnvironment found = world.environment else return;\nprint(found.sky?.sky_material);\n}",
+    );
 }
 
 #[test]
 fn engine_properties_know_their_enum() {
-    expect_in_class("Input.MouseMode before = Input.MOUSE_MODE_VISIBLE;\nvoid test() {\nbefore = Input.mouse_mode;\nInput.mouse_mode = Input.MOUSE_MODE_HIDDEN;\nInput.mouse_mode = before;\n}");
+    expect_in_class(
+        "Input.MouseMode before = Input.MOUSE_MODE_VISIBLE;\nvoid test() {\nbefore = Input.mouse_mode;\nInput.mouse_mode = Input.MOUSE_MODE_HIDDEN;\nInput.mouse_mode = before;\n}",
+    );
 }
 
 #[test]
