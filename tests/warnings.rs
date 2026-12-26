@@ -240,3 +240,10 @@ fn near_callback_of_another_shape() {
         "class Test : Node\nint[] read(int night) => [night];\nvoid redy() => print(read(1));  //? near_callback: redy is close to ready, and Godot won't call it",
     )]);
 }
+
+#[test]
+fn emit_as_a_value() {
+    expect_in_class(
+        "signal picked(int which);\nvoid test(Button button) {\nbutton.pressed.connect(picked.emit.bind(2));\nbutton.toggled.connect(on => picked.emit(on ? 1 : 0));\nbutton.pressed.connect(picked.emit);  //! picked.emit needs value 1, but pressed sends nothing\n}",
+    );
+}
