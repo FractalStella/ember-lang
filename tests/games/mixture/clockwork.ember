@@ -1,0 +1,83 @@
+/// Game words in unusual places.
+class Clockwork : Node2D
+
+signal rang(string what, int number);
+signal partner_gone();
+string log_text = "";
+int beats = 0;
+int step = 0;
+float wait = 0.03;
+Clockwork? partner = null;
+
+void note(string what) => log_text += what + " ";
+
+when rang(what) => note($"rang:{what}");
+when partner_gone => note("gone");
+after 0.02s note("first");
+
+int quick() {
+    cooldown 0.05s else return -1;
+    step += 1;
+    return step;
+}
+
+void beat(int times) {
+    int left = times;
+    every (wait / 3) {
+        left -= 1;
+        if (left % 2 == 0) return;
+        beats += 1;
+        if (left <= 0) break;
+        for (int i in 3) { if (i == 1) break; beats += 10; }
+    }
+}
+
+void list_later(int[] numbers) {
+    for (int n in numbers) {
+        after (0.01 * n) note($"n{n}");
+        if (n == 2) after 0.01s { string mine = $"m{n}"; note(mine); }
+    }
+}
+
+int patient(int n) {
+    int total = 0;
+    for (int i in n) { await 0.01s; total += await one(i); }
+    while (total < 100) { await next_frame(); total += 50; }
+    return total;
+}
+int one(int i) { if (i > 0) await 0.01s; return i; }
+
+void slide(Node2D other) {
+    tween other.position.x to 10.0 in 0.04s;
+    await tween position.x to 5.0 in 0.02s;
+}
+
+string choose(Variant what) => switch (what) {
+    1, 2 => "few",
+    "a" => "letter",
+    null => "nothing",
+    default => what is Vector2 ? "vector" : "other"
+};
+
+state Off {
+    void enter() => note("off");
+    void press() { note("press"); go On; }
+    void exit() => note("exit_off");
+}
+state On {
+    int presses = 0;
+    after 0.03s { note("bored"); go Off; }
+    every 0.01s presses += 1;
+    when rang(what, number) => note($"on:{what}{number}");
+    void press() { presses += 100; Action show = () => note($"p{presses > 99}"); show(); }
+    void enter() { await 0.01s; note("late_on"); await 5s; note("NEVER"); }
+}
+void press() => note("none");
+void start() { go Off; }
+
+/// In a frame that takes long, all of these end at once.
+void in_order(string[] log) {
+    after 0.003s log.append("third");
+    after 0.001s log.append("first");
+    after 0.002s log.append("second");
+}

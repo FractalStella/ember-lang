@@ -325,7 +325,11 @@ impl View<'_, '_> {
         }
         let after = check::check(&changed, self.world().godot);
         for ((before, after), source) in self.checked.problems.files.iter().zip(&after.problems.files).zip(&project.sources) {
-            let is_new = |p: &&Problem| p.is_error() && !before.iter().any(|b| b.message == p.message);
+            let edits = rename.sure.get(&source.path).map_or(&[][..], |e| e.as_slice());
+            // A mistake that was there may be told in other words now, such as without the name it suggested.
+            let was_there =
+                |p: &Problem| before.iter().any(|b| b.message == p.message || b.is_error() && moved(b.span.start, edits) == p.span.start);
+            let is_new = |p: &&Problem| p.is_error() && !was_there(p);
             if let Some(problem) = after.iter().find(is_new) {
                 return Err(format!("that would break {}: {}", source.short_name(), problem.message));
             }

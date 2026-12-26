@@ -13,7 +13,7 @@ mod statement;
 mod states;
 mod value;
 
-use crate::ast::{Id, StatementKind, ValueKind};
+use crate::ast::{Id, StatementKind, Value, ValueKind};
 use crate::check::Checked;
 use crate::check::notes::{Notes, Use};
 use crate::check::world::{Language, World};
@@ -127,34 +127,31 @@ pub fn readable(text: &str) -> String {
 }
 
 fn file_text(checked: &Checked, plan: &Plan, file: usize, for_export: bool) -> String {
-    let world = &checked.world;
-    let mut maker = Maker {
-        world,
-        notes: &checked.notes[file],
-        plan,
-        file,
-        class: ClassId(0),
-        state: None,
-        for_export,
-        out: Vec::new(),
-        indent: 0,
-        line: 1,
-        is_quiet: true,
-        count: 0,
-        leave: Leave::Nothing,
-        around: Vec::new(),
-        watches_state: false,
-        is_later: false,
-        is_static: false,
-        function: String::new(),
-        known: HashMap::new(),
-        safe: HashSet::new(),
-        boxes: BTreeMap::new(),
-        files: BTreeMap::new(),
-        limits: HashMap::new(),
-    };
+    let mut maker = Maker::new(checked, plan, file, for_export);
     maker.file();
     render(&maker.out)
+}
+
+/// One value of a class as the debugger can work it out. `None` when it takes more than one step.
+pub fn value(checked: &Checked, file: usize, class: ClassId, state: Option<&str>, value: &Value) -> Option<String> {
+    // Godot works out sums and calls while a game is paused, and knows no `if`, `is` or small functions there.
+    let mut is_simple = true;
+    walk::value(value, &mut |part| {
+        let Part::Value(v) = part else { return false };
+        is_simple &= !matches!(
+            v.kind,
+            ValueKind::Choice { .. } | ValueKind::Fallback { .. } | ValueKind::Is { .. } | ValueKind::As { .. } | ValueKind::Lambda { .. }
+        );
+        is_simple
+    });
+    if !is_simple {
+        return None;
+    }
+    let plan = plan(checked);
+    let mut maker = Maker::new(checked, &plan, file, false);
+    (maker.class, maker.state) = (class, state.map(str::to_string));
+    let (code, before) = maker.apart(|m| m.value(value));
+    (before.is_empty() && !code.text.contains(gdc::LINE) && !code.text.contains("__Ember")).then(|| code.text.replace(gdc::NAME, ""))
 }
 
 fn render(lines: &[Line]) -> String {
@@ -327,7 +324,35 @@ fn plan(checked: &Checked) -> Plan {
     plan
 }
 
-impl Maker<'_, '_> {
+impl<'c, 'p> Maker<'c, 'p> {
+    fn new(checked: &'c Checked<'p>, plan: &'c Plan, file: usize, for_export: bool) -> Self {
+        Maker {
+            world: &checked.world,
+            notes: &checked.notes[file],
+            plan,
+            file,
+            class: ClassId(0),
+            state: None,
+            for_export,
+            out: Vec::new(),
+            indent: 0,
+            line: 1,
+            is_quiet: true,
+            count: 0,
+            leave: Leave::Nothing,
+            around: Vec::new(),
+            watches_state: false,
+            is_later: false,
+            is_static: false,
+            function: String::new(),
+            known: HashMap::new(),
+            safe: HashSet::new(),
+            boxes: BTreeMap::new(),
+            files: BTreeMap::new(),
+            limits: HashMap::new(),
+        }
+    }
+
     fn push(&mut self, text: impl Into<String>) {
         self.out.push(Line { number: self.number(), indent: self.indent, text: text.into() });
     }

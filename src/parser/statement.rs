@@ -106,6 +106,11 @@ impl Parser<'_> {
     fn condition(&mut self) -> Value {
         self.expect("(");
         let value = self.with_limits(Limits::default(), Self::value);
+        if self.is_sign("=") {
+            self.error(self.here(), "to compare, write ==");
+            self.next();
+            self.with_limits(Limits::default(), Self::value);
+        }
         self.expect(")");
         value
     }
@@ -217,6 +222,13 @@ impl Parser<'_> {
             "foreach" => {
                 self.error(start, "write for");
                 self.for_statement()
+            }
+            "signal" => {
+                self.error(start, "signals stand in the class, not in a function");
+                while !self.is_sign(";") && !self.is_sign("}") && !self.at_end() {
+                    self.next();
+                }
+                self.done(start, StatementKind::Missing)
             }
             "do" => {
                 self.error(start, "use while");

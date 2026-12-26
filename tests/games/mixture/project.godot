@@ -1,0 +1,10 @@
+config_version=5
+
+[application]
+config/name="Ember mixture"
+run/main_scene="res://main.tscn"
+
+
+[debug]
+gdscript/warnings/enable=false
+settings/gdscript/always_track_call_stacks=true

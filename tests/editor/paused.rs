@@ -126,3 +126,26 @@ fn numbers_of_enums_have_names() {
     assert_eq!(groups[0].variables[0].value.as_deref(), Some("Wild"));
     assert_eq!(groups[0].variables[0].ty, "Robot.Mood");
 }
+
+/// A value asked for while the game is paused, as the engine's debugger gets it.
+#[test]
+fn values_are_worked_out_in_ember() {
+    let asked = |at: &str, text: &str| {
+        ask(&[("robot.ember", ROBOT)], |view, _, _| view.evaluate(&frame(line(at), ""), text)).unwrap_or_else(|why| format!("! {why}"))
+    };
+    let places = [
+        ("power += n", "n + power", "(n + power)"),
+        ("power += n", "$\"{power} left\"", "(str(power) + \" left\")"),
+        ("power += n", "list.where(x => x > 1)", "! this takes more than one step: ask for a part of it"),
+        ("hits += times", "times * 2;", "(times * 2)"),
+        ("void enter() => get_tree", "hits", "hits"),
+        ("go Asleep", "left == 2", "(left.v == 2)"),
+        ("go Asleep", "seen + 1", "(__Awake_seen + 1)"),
+        ("go Asleep", "state == Awake", "(state == 1)"),
+        ("print(\"awake", "powr", "! there is no \"powr\" here, did you mean pow?"),
+        ("print(\"awake", "name.length() > 2 ? name : \"-\"", "! this takes more than one step: ask for a part of it"),
+    ];
+    for (at, text, wanted) in places {
+        assert_eq!(asked(at, text), wanted, "{text}");
+    }
+}

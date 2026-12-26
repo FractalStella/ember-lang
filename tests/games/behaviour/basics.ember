@@ -292,6 +292,18 @@ void nulls() {
         same("text", data["name"] as string ?? "?", "Al");
         same("not text", data["health"] as string ?? "?", "?");
         same("as float", data["half"] as float ?? 1.0, 0.5);
+        Variant saved = JSON.parse_string("{\"counts\": {\"1\": 3.0}, \"names\": [\"a\", \"b\"], \"rows\": [[1, 2], [3]], \"mixed\": [1, \"x\"], \"nothing\": [null]}");
+        Dictionary kept = saved as Dictionary ?? {};
+        same("numbers by number", (kept["counts"] as Dictionary<int, int> ?? {}).get(1, 0), 3);
+        same("texts", (kept["names"] as string[] ?? []).size(), 2);
+        same("lists in a list", (kept["rows"] as int[][] ?? [])[1][0], 3);
+        same("one that doesn't fit", (kept["mixed"] as int[]) == null, true);
+        same("not a list", (kept["counts"] as int[]) == null, true);
+        same("nothing is no number", (kept["nothing"] as int[]) == null, true);
+        int[] own = [4, 5];
+        Variant loose = own;
+        (loose as int[] ?? []).append(6);
+        same("the same list when it fits already", own.size(), 3);
     }
     same("gone", gone(timer), "gone false null");
 }

@@ -60,11 +60,11 @@ fn tooltips_look_like_code() {
 #[test]
 fn messages_colour_their_names() {
     use BlockKind::*;
-    expect("shooter.he‸el(1);", &[(Error, "<Class:Player> has no function \"<Function:heel>\"")]);
+    expect("shooter.he‸el(1);", &[(Error, "<Class:Player> has no function \"<Function:heel>\", did you mean heal?")]);
     expect("$Fl‸am.hide();", &[(Error, "<Text:lamp.tscn> has no node \"<Node:Flam>\"")]);
     expect("go Id‸el;", &[(Error, "<Class:Lamp> has no state \"<State:Idel>\"")]);
     expect("int x = \"h‸i\";", &[(Error, "<Variable:x> is an <Word:int>, this is a <Word:string>")]);
-    expect("$Flame.vis‸ibilty.connect(run);", &[(Error, "<Class:Sprite2D> has no field \"<Field:visibilty>\"")]);
+    expect("$Flame.vis‸ibilty.connect(run);", &[(Error, "<Class:Sprite2D> has no field \"<Field:visibilty>\", did you mean visible?")]);
     // `is` is a plain word here, `a` too.
     expect("check ‸p is Player;", &[(Code, "<Class:Player> <Variable:p>"), (Warning, "<Variable:p> already is a <Class:Player>")]);
     expect(

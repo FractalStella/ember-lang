@@ -234,6 +234,13 @@ impl Parser<'_> {
                     let name = self.member_name();
                     value = self.make(start, ValueKind::Member { target: Box::new(value), name, safe: false });
                 }
+                if self.is_sign("(") && !self.token(0).first {
+                    let called = value.span.text(self.source).to_string();
+                    self.arguments();
+                    let span = Span { start: start.start, end: self.before().end };
+                    self.error(span, format!("put the time in brackets: {word} ({called}(...))"));
+                    return Value { id: self.id(), kind: ValueKind::Missing, span };
+                }
                 value
             }
             _ => {
@@ -246,8 +253,8 @@ impl Parser<'_> {
     /// After a dot, any word is a name.
     pub(super) fn member_name(&mut self) -> Name {
         let span = self.here();
-        // `player.` at the end of a line: what comes next is another statement.
-        if let Some(word) = self.word_at(0).filter(|w| !self.token(0).first || (!RESERVED_STARTS.contains(w) && !self.starts_variable())) {
+        // `player.` at the end of a line: what comes next is another statement, unless it's written further in.
+        if let Some(word) = self.word_at(0).filter(|w| !self.token(0).first || (self.is_further_in() && !RESERVED_STARTS.contains(w))) {
             let text = word.to_string();
             self.next();
             return Name { text, span };
@@ -257,9 +264,13 @@ impl Parser<'_> {
         Name { text: String::new(), span: Span { start: dot.end, end: dot.end } }
     }
 
-    /// `Enemy enemy`: two names in a row.
-    fn starts_variable(&self) -> bool {
-        self.name_at(0) && self.name_at(1)
+    /// Whether this line starts further to the right than the one before it, as the rest of a long line does.
+    fn is_further_in(&self) -> bool {
+        let indent = |at: u32| {
+            let line = &self.source[self.source[..at as usize].rfind('\n').map_or(0, |i| i + 1)..];
+            line.len() - line.trim_start_matches([' ', '\t']).len()
+        };
+        indent(self.here().start) > indent(self.before().start)
     }
 
     pub(super) fn postfix(&mut self) -> Value {
@@ -329,7 +340,20 @@ impl Parser<'_> {
             Kind::Sign("%") => return self.unique_node(),
             Kind::Sign("(") => {
                 self.next();
+                let plain = self.word_at(0).filter(|w| matches!(*w, "int" | "float" | "bool" | "string")).map(str::to_string);
+                if let Some(ty) = plain.filter(|_| self.sign_at(1, ")")) {
+                    self.error(start, format!("write {ty}(...)"));
+                    self.next();
+                    self.next();
+                    return self.postfix();
+                }
                 let value = Box::new(self.free_value());
+                if self.is_sign(",") {
+                    self.error(self.here(), "( ) holds one value: write Vector2(1, 2) or [1, 2]");
+                    while self.eat(",") {
+                        self.free_value();
+                    }
+                }
                 self.expect(")");
                 return self.make(start, ValueKind::Group(value));
             }
@@ -456,12 +480,7 @@ impl Parser<'_> {
         out
     }
 
-    /// `int damage` where only a name belongs, as C# allows it.
-    fn at_typed_name(&self) -> bool {
-        self.word_at(0).is_some() && self.name_at(1)
-    }
-
-    /// `x => ...` or `(a, b) => ...`
+    /// `x => ...`, `(a, b) => ...` or, for a function that takes anything, `(int a, string b) => ...`
     fn lambda(&mut self) -> Option<Value> {
         let start = self.here();
         if self.limits.no_lambda || !(self.name_at(0) || self.is_sign("(")) {
@@ -470,16 +489,16 @@ impl Parser<'_> {
         let names = self.attempt(|p| {
             let mut names = Vec::new();
             if p.name_at(0) {
-                names.push(p.name("a parameter"));
+                names.push((None, p.name("a parameter")));
             } else {
                 p.next();
-                while p.name_at(0) || p.at_typed_name() {
-                    if p.at_typed_name() {
-                        let span = p.token(0).span;
-                        p.next();
-                        p.error(span, format!("the type is known already: write only {}", p.word_at(0).unwrap_or("the name")));
+                while p.word_at(0).is_some() {
+                    let is_name = p.name_at(0) && (p.sign_at(1, ",") || p.sign_at(1, ")"));
+                    let ty = if is_name { None } else { Some(p.try_type()?) };
+                    if !p.name_at(0) {
+                        return None;
                     }
-                    names.push(p.name("a parameter"));
+                    names.push((ty, p.name("a parameter")));
                     if !p.eat(",") {
                         break;
                     }
@@ -488,13 +507,14 @@ impl Parser<'_> {
             }
             p.eat("=>").then_some(names)
         })?;
+        let (types, names): (Vec<_>, Vec<_>) = names.into_iter().unzip();
         let parameters = names.into_iter().map(|n| (self.id(), n)).collect();
         let body = if self.is_sign("{") {
             Body::Block(self.with_limits(Limits::default(), Self::block))
         } else {
             Body::Line(Box::new(self.one_line()))
         };
-        Some(self.make(start, ValueKind::Lambda { parameters, body: Box::new(body) }))
+        Some(self.make(start, ValueKind::Lambda { parameters, types, body: Box::new(body) }))
     }
 }
 

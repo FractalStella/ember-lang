@@ -141,6 +141,8 @@ pub struct World<'p> {
     pub autoloads: HashMap<String, Type>,
     /// The main class of each script.
     pub by_path: HashMap<String, ClassId>,
+    /// The names GDScript gives to scripts it loads, by the class they stand in.
+    loaded: HashMap<(ClassId, String), ClassId>,
 }
 
 /// Where a name is used: decides which names can be seen.
@@ -394,6 +396,7 @@ impl<'p> World<'p> {
             "Array" => Some("Variant[]"),
             "double" => Some("float"),
             "var" => Some("the type"),
+            "func" | "def" | "function" => Some("void name() { }"),
             "GameObject" => Some("Node3D"),
             _ => None,
         };

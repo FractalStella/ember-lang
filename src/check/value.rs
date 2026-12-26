@@ -83,7 +83,7 @@ impl Checker<'_, '_> {
             ValueKind::List(items) => self.list(items, expected),
             ValueKind::Dictionary(pairs) => self.dictionary(pairs, expected),
             ValueKind::New { ty, arguments, fields } => self.new_object(value, ty, arguments, fields),
-            ValueKind::Lambda { parameters, body } => self.lambda(parameters, body, expected),
+            ValueKind::Lambda { parameters, types, body } => self.lambda(parameters, types, body, expected),
             ValueKind::Switch { value: subject, arms } => self.switch_value(value, subject, arms, expected),
             ValueKind::Group(inner) => {
                 self.inside_int = inside_int;
@@ -233,7 +233,10 @@ impl Checker<'_, '_> {
             "str" => Some("$\"{value}\""),
             "yield" => Some("await"),
             "Mathf" | "Math" => Some("the function alone, like sin(x)"),
-            "Debug" | "Console" => Some("print(...)"),
+            "Debug" | "Console" | "GD" => Some("print(...)"),
+            "Random" => Some("randi_range(1, 6) or randf_range(0.0, 1.0)"),
+            "elif" => Some("else if"),
+            "try" | "throw" => Some("check or an if: a mistake never stops the game"),
             _ => None,
         };
         if let Some(habit) = habit {
@@ -244,6 +247,7 @@ impl Checker<'_, '_> {
         known.extend(self.world.class_names().map(|n| n.to_string()));
         known.extend(self.world.autoloads.keys().cloned());
         known.extend(self.world.godot.globals.keys().map(|k| k.to_string()));
+        known.extend(self.world.godot.values.keys().map(|k| k.to_string()));
         let hint = closest(name, known.iter().map(|k| k.as_str())).map(|k| format!(", did you mean {k}?")).unwrap_or_default();
         self.error(span, format!("there is no \"{name}\" here{hint}"));
     }
@@ -376,7 +380,11 @@ impl Checker<'_, '_> {
 
     fn list(&mut self, items: &[Value], expected: Option<&Type>) -> Type {
         let expected = expected.map(|t| t.solid());
-        let wanted = expected.as_ref().and_then(super::fit::list_item).filter(|t| !t.is_unknown());
+        let wanted = match expected {
+            // Plain, as the dictionary below.
+            Some(Type::Variant) => Some(Type::Variant),
+            _ => expected.as_ref().and_then(super::fit::list_item).filter(|t| !t.is_unknown()),
+        };
         if let Some(item) = wanted {
             for value in items {
                 self.give(value, &item, "");
@@ -396,7 +404,13 @@ impl Checker<'_, '_> {
     }
 
     fn dictionary(&mut self, pairs: &[(Value, Value)], expected: Option<&Type>) -> Type {
-        if let Some(Type::Dictionary(pair)) = expected.map(|t| t.solid()) {
+        // For something without a type it is a plain one, as in GDScript: the script it goes to may add anything.
+        let wanted = match expected.map(|t| t.solid()) {
+            Some(Type::Dictionary(pair)) => Some(pair),
+            Some(Type::Variant) => Some(Arc::new((Type::Variant, Type::Variant))),
+            _ => None,
+        };
+        if let Some(pair) = wanted {
             for (key, value) in pairs {
                 self.give(key, &pair.0, "the key");
                 self.give(value, &pair.1, "");
@@ -460,7 +474,7 @@ impl Checker<'_, '_> {
         ty
     }
 
-    fn lambda(&mut self, parameters: &[(Id, Name)], body: &Body, expected: Option<&Type>) -> Type {
+    fn lambda(&mut self, parameters: &[(Id, Name)], written: &[Option<TypeRef>], body: &Body, expected: Option<&Type>) -> Type {
         let wanted = match expected.map(|t| t.solid()) {
             Some(Type::Function(signature)) => Some(signature),
             _ => None,
@@ -472,8 +486,18 @@ impl Checker<'_, '_> {
             };
             self.error(parameters[wanted.parameters.len()].1.span, message);
         }
-        let types: Vec<Type> =
-            (0..parameters.len()).map(|i| wanted.as_ref().and_then(|w| w.parameters.get(i)).cloned().unwrap_or(Type::Variant)).collect();
+        let mut types = Vec::new();
+        for (i, written) in written.iter().enumerate() {
+            let sent = wanted.as_ref().and_then(|w| w.parameters.get(i)).cloned();
+            types.push(match (written, sent) {
+                (Some(written), Some(sent)) if sent != Type::Variant => {
+                    self.error(written.span, format!("the type is known already: write only {}", parameters[i].1.text));
+                    sent
+                }
+                (Some(written), _) => self.resolve(written),
+                (None, sent) => sent.unwrap_or(Type::Variant),
+            });
+        }
         let gives = wanted.as_ref().map(|w| w.gives.clone()).filter(|g| !g.is_unknown());
         let ty = self.later(|c| {
             let before = (std::mem::take(&mut c.function.gives), c.function.found.take(), c.function.is_every_frame);

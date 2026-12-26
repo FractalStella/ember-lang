@@ -131,7 +131,8 @@ basic      = number | unit number | text | filled text | node path | name | "thi
 list       = "[" [ value { "," value } [ "," ] ] "]"
 dictionary = "{" [ value ":" value { "," value ":" value } [ "," ] ] "}"
 new        = "new" type [ "(" arguments ")" ] [ "{" name "=" value { "," name "=" value } [ "," ] "}" ]
-small function = ( name | "(" [ name { "," name } ] ")" ) "=>" ( block | one line )
+small function = ( name | "(" [ small parameter { "," small parameter } ] ")" ) "=>" ( block | one line )
+small parameter = [ type ] name
 switch value   = "switch" "(" value ")" "{" value arm { "," value arm } [ "," ] "}"
 value arm      = ( bits { "," bits } | "default" ) "=>" value
 ```
@@ -139,4 +140,5 @@ value arm      = ( bits { "," bits } | "default" ) "=>" value
 - `as` can be followed by `??` or `else`: `data as int ?? 100`.
 - After `is` and `as`, a `?` belongs to a choice: `body is Player ? 1 : 0`.
 - The one line of a small function has no `;`. It ends at the `,` or `)` around it.
+- A small function writes the type of a parameter only where Ember can't know it: `button.gui_input.connect((InputEvent event) => ...)` is an error, `Callable grow = (int n) => n + 1;` is fine.
 - Comparisons can't be chained: `0 < x < 10` is an error.

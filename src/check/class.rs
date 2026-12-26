@@ -514,7 +514,7 @@ impl Checker<'_, '_> {
                 let parent = parent.map_or("the parent class", |p| world.class_name(p));
                 self.error(name.span, format!("{parent} has no {} to override", name.text));
             }
-            None if is_node && info.callback.is_none() => self.near_callback(name, godot),
+            None if is_node && info.callback.is_none() => self.near_callback(name, info, godot),
             None => {}
         }
     }
@@ -564,12 +564,17 @@ impl Checker<'_, '_> {
     }
 
     /// `phisics_process`: would never run.
-    fn near_callback(&mut self, name: &Name, godot: Option<ClassId>) {
+    fn near_callback(&mut self, name: &Name, info: &world::Function, godot: Option<ClassId>) {
         let Some(godot) = godot else { return };
         let mut names = Vec::new();
         for class in self.world.godot.lines(godot) {
             let members = self.world.godot.members(class).iter();
-            names.extend(members.filter(|(_, m)| matches!(m, crate::godot::Member::Function(f) if f.is_callback)).map(|(n, _)| &n[1..]));
+            // One that takes or gives something else is clearly meant as the user's own.
+            let alike = |f: &crate::godot::Function| {
+                let gives = f.gives.as_ref().unwrap_or(&Type::Void);
+                f.is_callback && info.parameters.len() <= f.parameters.len() && info.gives == *gives
+            };
+            names.extend(members.filter(|(_, m)| matches!(m, crate::godot::Member::Function(f) if alike(f))).map(|(n, _)| &n[1..]));
         }
         const SHORTEST: usize = 5;
         if let Some(near) = closest(&name.text, names.into_iter().filter(|n| n.len() >= SHORTEST)) {

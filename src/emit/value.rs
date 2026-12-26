@@ -222,7 +222,7 @@ impl Maker<'_, '_> {
                 unstable(self.typed_dictionary(&code.text, &pair))
             }
             ValueKind::New { arguments, fields, .. } => self.new_object(value, arguments, fields),
-            ValueKind::Lambda { parameters, body } => self.lambda(value, parameters, body),
+            ValueKind::Lambda { parameters, body, .. } => self.lambda(value, parameters, body),
             ValueKind::Switch { value: subject, arms } => self.switch_value(value, subject, arms),
             ValueKind::Group(inner) => self.value(inner),
         }
@@ -413,17 +413,42 @@ impl Maker<'_, '_> {
         } else {
             self.loose(inner)
         };
-        let code = code.text;
-        unstable(match &ty {
-            Type::Int => format!("{}.whole({code})", self.runtime()),
+        unstable(self.fitting(&code.text, &ty, 0))
+    }
+
+    /// `code` as a value of a type, or null when it isn't one. `depth` counts the lists around it.
+    fn fitting(&mut self, code: &str, ty: &Type, depth: usize) -> String {
+        match ty {
+            Type::Int | Type::Enum(_) => format!("{}.whole({code})", self.runtime()),
             Type::Float => format!("(float({code}) if {code} is int or {code} is float else null)"),
             Type::Text => format!("(str({code}) if {code} is String or {code} is StringName else null)"),
             Type::Class(id) if self.world.script(*id).is_none_or(|c| !c.is_interface) => {
                 let class = self.class_ref(*id);
                 format!("({code} as {class} if is_instance_valid({code}) else null)")
             }
-            _ => format!("({code} if {} else null)", self.is_kind(&code, &ty)),
-        })
+            Type::List(item) if self.item_kind(item).is_some() => {
+                let (empty, item) = (self.typed_list("[]", item), self.fitting_part(item, false, depth));
+                format!("{}.as_list({code}, {empty}, {item})", self.runtime())
+            }
+            Type::Dictionary(pair) if self.item_kind(&pair.0).is_some() || self.item_kind(&pair.1).is_some() => {
+                let empty = self.typed_dictionary("{}", pair);
+                let (key, value) = (self.fitting_part(&pair.0, true, depth), self.fitting_part(&pair.1, false, depth));
+                format!("{}.as_dictionary({code}, {empty}, {key}, {value})", self.runtime())
+            }
+            _ => format!("({code} if {} else null)", self.is_kind(code, ty)),
+        }
+    }
+
+    /// The function that makes a part of a list or dictionary fit. JSON has only texts as keys, so there a number may be one.
+    fn fitting_part(&mut self, ty: &Type, is_key: bool, depth: usize) -> String {
+        let part = format!("__part{depth}");
+        let solid = ty.solid();
+        let fitting = match &solid {
+            Type::Variant => part.clone(),
+            Type::Int | Type::Enum(_) if is_key => format!("{}.whole_key({part})", self.runtime()),
+            _ => self.fitting(&part, &solid, depth + 1),
+        };
+        format!("(func({part}: Variant) -> Variant: return {fitting})")
     }
 
     /// A type as written somewhere in this file.

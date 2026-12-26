@@ -1,0 +1,102 @@
+/// The second half of the checks.
+class Extra : Node
+
+readonly Main main;
+Extra(Main main) { this.main = main; }
+
+void run() {
+    items();
+    await clockwork();
+    checks();
+}
+
+void items() {
+    Item item = Item.make("sword");
+    main.same("made", $"{item.price} {item.writes} {item.is_cheap}", "45 2 false");
+    item.price += 100;
+    main.same("limited", item.price, 50);
+    item.max_price = 5;
+    main.same("limit moved", item.price, 5);
+    INamed named = item;
+    main.same("interface", named.points(3) + named.named().length(), 20);
+    main.same("static", Item.known.size(), 1);
+    Item[] all = [new Item("a") { price = 3 }, new Item("b", max_price: 9) { price = 30 }, item];
+    main.same("linq", all.order_by(i => i.price).select(i => i.label), "[\"a\", \"sword\", \"b\"]");
+    main.same("group", all.group_by(i => i.is_cheap).size(), 1);
+    main.same("best", all.max_by(i => i.price)?.label ?? "", "b");
+    main.same("sum", all.where(i => i.price > 3).sum(i => i.price * 2), 28);
+    main.same("chain", all.first_or_null(i => i.price > 100)?.label.length() ?? -1, -1);
+    all[0].price++;
+    all[0].price *= 2;
+    main.same("through list", all[0].price, 8);
+    Item.known["a"].price = 1;
+    main.same("through dictionary", all[0].price, 1);
+    Dictionary<string, Dictionary<string, int>> deep = { "x": { "y": 1 } };
+    deep["x"]["y"] += 4;
+    deep["x"]["z"] = deep["x"]["y"];
+    main.same("deep", deep, "{ \"x\": { \"y\": 5, \"z\": 5 } }");
+}
+
+void clockwork() {
+    Clockwork clock = new Clockwork();
+    Clockwork other = new Clockwork { position = Vector2(1, 2) };
+    add_child(clock);
+    add_child(other);
+    clock.partner = other;
+    main.same("quick", $"{clock.quick()}{clock.quick()}{other.quick()}", "1-11");
+    clock.press();
+    clock.start();
+    clock.press();
+    clock.press();
+    clock.rang.emit("bell", 3);
+    main.same("log", clock.log_text, "none off press exit_off ptrue rang:bell on:bell3 ");
+    clock.log_text = "";
+    await 0.08s;
+    main.same("later", clock.log_text, "late_on first bored off ");
+    string[] order = [];
+    clock.in_order(order);
+    OS.delay_msec(20);
+    await next_frame();
+    await next_frame();
+    main.same("order", order, "[\"first\", \"second\", \"third\"]");
+    clock.beat(4);
+    await 0.15s;
+    main.same("every", clock.beats, 23);
+    clock.log_text = "";
+    clock.list_later([3, 2, 1]);
+    await 0.1s;
+    main.same("after", clock.log_text.split(" ", false).size(), 4);
+    main.same("patient", await clock.patient(3), 103);
+    await clock.slide(other);
+    main.same("tween", clock.position.x, 5.0);
+    main.same("choose", $"{clock.choose(2)} {clock.choose("a")} {clock.choose(null)} {clock.choose(Vector2.ZERO)} {clock.choose(9)}", "few letter nothing vector other");
+    clock.partner.queue_free();
+    await next_frame();
+    main.same("gone", clock.partner == null, true);
+    clock.partner?.note("nobody");
+}
+
+void checks() {
+    Variant any = { "hp": 3.0, "list": [1, "2"] };
+    if (any is not Dictionary) return;
+    main.same("as int", any["hp"] as int ?? 0, 3);
+    Variant[] list = any["list"] as Variant[] ?? [];
+    main.same("as string", list[1] as string ?? "", "2");
+    main.same("wrong", list[0] as string ?? "no", "no");
+    check list.size() == 2;
+    Callable plain = checks;
+    main.same("callable", plain.is_valid(), true);
+    string many = """
+        two
+        lines
+        """;
+    main.same("long text", many.strip_edges().split("\n").size(), 2);
+    StringName quick = "abc";
+    main.same("string name", quick == "abc", true);
+    float f = 7 / 2;
+    main.same("division", f, 3.0);
+    int whole = int(7.9);
+    whole /= 2;
+    main.same("whole", whole, 3);
+    main.same("power", 2 * 3 + -7 % 3, 5);
+}

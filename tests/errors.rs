@@ -192,3 +192,26 @@ fn check_and_stays() {
 fn underscore() {
     expect_in_class("void _ready() => print(1);  //! ready has no underscore in Ember");
 }
+
+#[test]
+fn a_line_that_cant_be_read_gives_one_error() {
+    expect_in_function("if (health = 5) heal();  //! to compare, write ==");
+    expect_in_function("Vector2 at = (1, 2);  //! ( ) holds one value: write Vector2(1, 2) or [1, 2]");
+    expect_in_function("print(\"a\" \"b\");  //! ) is missing here");
+    expect_in_function("switch (health) { case 1: print(1); break; }  //! leave out case, and write => instead of :");
+    expect_in_function("    signal hurt(int amount);  //! signals stand in the class, not in a function");
+    expect_in_function("yield return null;  //! use await");
+}
+
+#[test]
+fn habits_from_other_languages() {
+    expect_in_function("elif (health > 1) print(1);  //! use else if");
+    expect_in_function("int whole = (int)3.5;  //! write int(...)");
+    expect_in_function("GD.Print(health);  //! use print(...)");
+    expect_in_function("try { print(1); }  //! use check or an if: a mistake never stops the game");
+    expect_in_function("Vector2I? at = null;  //! there is no type \"Vector2I\", did you mean Vector2i?");
+    expect_in_function("GetNode(\"Door\");  //! there is no \"GetNode\" here, did you mean get_node?");
+    expect_in_function("int[] list = [1];\nlist.Add(2);  //! int[] has no \"Add\", did you mean append?");
+    expect_in_function("print(Vector2.Zero);  //! Vector2 has no \"Zero\", did you mean ZERO?");
+    expect_in_class("func go()  //! write void name() { }");
+}

@@ -195,3 +195,12 @@ fn empty_when_created() {
         .replace("gun = ExtResource(\"1\")", "\n[node name=\"Gun\" parent=\".\" instance=ExtResource(\"1\")]\nbullet = ExtResource(\"2\")");
     expect(&[("gun.tscn", scene), ("gun.ember", gun), ("level.tscn", &placed)]);
 }
+
+/// Its parameters show that it isn't meant as `ready`.
+#[test]
+fn near_callback_of_another_shape() {
+    expect(&[(
+        "test.ember",
+        "class Test : Node\nint[] read(int night) => [night];\nvoid redy() => print(read(1));  //? near_callback: redy is close to ready, and Godot won't call it",
+    )]);
+}

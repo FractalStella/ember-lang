@@ -173,7 +173,7 @@ fn hover_has_the_problem_and_its_colours() {
     let block = &shown.get("blocks").list()[0];
     assert_eq!(block.get("kind").text(), Some("error"), "{shown}");
     let parts: Vec<_> = block.get("parts").list().iter().map(|p| (p.get("text").text().unwrap(), p.get("colour").text())).collect();
-    assert_eq!(parts, [("Enemy", Some("class")), (" has no function \"", None), ("hot", Some("method")), ("\"", None)]);
+    assert_eq!(parts, [("Enemy", Some("class")), (" has no function \"", None), ("hot", Some("method")), ("\", did you mean hit?", None)]);
     assert!(editor.ask("ember/hover", editor.at("door.ember", &text, "5)")).is_null());
 }
 
@@ -189,6 +189,19 @@ fn renames_in_every_language() {
     assert_eq!(names, ["door.ember", "enemy.ember", "old.gd"]);
     let taken = editor.whole_answer("textDocument/rename", editor.at("enemy.ember", ENEMY, "hit").with("newName", "health"));
     assert!(taken.get("error").get("message").text().is_some(), "{taken}");
+}
+
+#[test]
+fn renames_a_class_in_a_short_function() {
+    let door = DOOR.replace("guard?.hit(5); // «é» 😀", "Action<Enemy> strike = (Enemy e) => e.hit(5);\n    strike(guard!);");
+    let mut editor = Editor::start("rename short", &[("enemy.ember", ENEMY), ("door.ember", &door)]);
+    editor.open("enemy.ember", ENEMY);
+    let place = editor.at("enemy.ember", ENEMY, "Enemy");
+    let answer = editor.ask("textDocument/rename", place.with("newName", "Foe"));
+    let Json::Object(changes) = answer.get("changes") else { panic!("{answer}") };
+    let (_, edits) = changes.iter().find(|(uri, _)| uri.ends_with("door.ember")).unwrap();
+    let short = edits.list().iter().filter(|e| e.get("range").get("start").get("line").number() == Some(5)).count();
+    assert_eq!(short, 2, "{edits}");
 }
 
 #[test]
@@ -363,4 +376,16 @@ fn stops_when_asked() {
     editor.tell("exit", Json::Null);
     let mut rest = String::new();
     editor.output.read_to_string(&mut rest).unwrap();
+}
+
+#[test]
+fn renames_with_a_mistake_in_a_closed_file() {
+    let door = "class Door : Node\n\nvoid open(Enemy guard) {\n    guard.healt = 0;\n}\n";
+    let mut editor = Editor::start("rename beside", &[("enemy.ember", ENEMY), ("door.ember", door)]);
+    editor.open("enemy.ember", ENEMY);
+    let answer = editor.whole_answer("textDocument/rename", editor.at("enemy.ember", ENEMY, "health").with("newName", "life"));
+    assert!(answer.get("error").is_null(), "{answer}");
+    let Json::Object(changes) = answer.get("result").get("changes") else { panic!("{answer}") };
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].1.list().len(), 2);
 }

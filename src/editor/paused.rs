@@ -1,10 +1,12 @@
 //! What a paused game looks like in Ember: the lines it can pause on, the calls that led there and the variables. Godot's
 //! debugger only knows the code the compiler made, with functions like `__Chase_enter`.
 
-use super::View;
 use super::names::Thing;
+use super::{View, each_value};
 use crate::ast::{self, Member, MemberKind, State, Statement, StatementKind, Value, ValueKind};
+use crate::check;
 use crate::check::world::MemberKind as Kind;
+use crate::emit;
 use crate::source::{Lines, Span};
 use crate::types::{ClassId, EnumId, Type};
 use crate::walk::{self, Part};
@@ -155,6 +157,51 @@ impl<'p> View<'_, 'p> {
         let titles = [call, format!("state {}", state.unwrap_or_default()), around.class.name.text.clone()];
         let all = titles.into_iter().zip(groups).map(|(title, variables)| Group { title, variables });
         all.filter(|g| !g.variables.is_empty()).collect()
+    }
+
+    /// What the debugger has to work out for a value written in Ember, as if it stood just before the line of a call. Or why
+    /// that can't be: a mistake in it, or something that takes more than one step.
+    pub fn evaluate(&self, frame: &Frame, text: &str) -> Result<String, String> {
+        // In a script that isn't Ember it's written as that language has it.
+        let Some(file) = self.file(&frame.path) else { return Ok(text.to_string()) };
+        let text = text.trim().trim_end_matches(';');
+        let source = self.source(file);
+        let around = self.around(file, frame.line).filter(|a| a.member.is_some()).ok_or("the game isn't paused in a function")?;
+        let mut here = None;
+        walk::member(around.member.expect("checked above"), &mut |part| {
+            if let Part::Statement(s) = part
+                && !matches!(s.kind, StatementKind::Block(_))
+                && source.lines.line(s.span.start) <= frame.line
+                && frame.line <= source.lines.line(s.span.end)
+            {
+                here = Some(s.span);
+            }
+            true
+        });
+        let here = here.ok_or("the game isn't paused on a line that does something")?;
+        // The one line of a function, like `=> health -= 1`, makes place for it. Elsewhere it goes before.
+        let (before, after) = (&source.text[..here.start as usize], &source.text[here.start as usize..]);
+        let is_alone = before.trim_end().ends_with("=>");
+        let rest = if is_alone { &source.text[here.end as usize..] } else { after };
+        let (open, close) = if is_alone { ("print(", ")") } else { ("print(", "); ") };
+        let start = here.start + open.len() as u32;
+        let span = Span { start, end: start + text.len() as u32 };
+        let mut project = self.world().project.clone();
+        project.add(frame.path.trim_start_matches("res://"), format!("{before}{open}{text}{close}{rest}"));
+        let checked = check::check(&project, self.world().godot);
+        let problems = checked.problems.files[file].iter();
+        if let Some(wrong) = problems.filter(|p| p.is_error()).find(|p| p.span.start <= span.end && span.start <= p.span.end) {
+            return Err(wrong.message.clone());
+        }
+        let mut value = None;
+        each_value(&project.sources[file], &mut |v| {
+            if v.span == span {
+                value = value.or(Some(v));
+            }
+        });
+        let value = value.ok_or("this isn't one value")?;
+        let state = around.state.map(|s| s.name.text.as_str());
+        emit::value(&checked, file, around.id, state, value).ok_or_else(|| "this takes more than one step: ask for a part of it".into())
     }
 
     /// The type of a local variable, and whether small functions share it. The compiler adds a `_` to some names.
