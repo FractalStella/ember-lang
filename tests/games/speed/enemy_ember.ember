@@ -1,0 +1,9 @@
+class EnemyEmber : Node2D
+
+int health = 100;
+float speed = 2.5;
+
+int hit(int amount) {
+    health -= amount;
+    return health;
+}

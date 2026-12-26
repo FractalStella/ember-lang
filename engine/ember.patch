@@ -70,7 +70,7 @@ index 3bb7b87..f352c1e 100644
  	}
  
 diff --git a/modules/gdscript/gdscript_byte_codegen.cpp b/modules/gdscript/gdscript_byte_codegen.cpp
-index 12891df..27803ae 100644
+index 12891df..1ca94fe 100644
 --- a/modules/gdscript/gdscript_byte_codegen.cpp
 +++ b/modules/gdscript/gdscript_byte_codegen.cpp
 @@ -163,6 +163,8 @@ void GDScriptByteCodeGenerator::write_start(GDScript *p_script, const StringName
@@ -91,20 +91,61 @@ index 12891df..27803ae 100644
  }
  
  #define HAS_BUILTIN_TYPE(m_var) \
-@@ -1839,7 +1841,7 @@ void GDScriptByteCodeGenerator::write_newline(int p_line) {
+@@ -604,6 +606,15 @@ void GDScriptByteCodeGenerator::write_binary_operator(const Address &p_target, V
+ 		}
+ 	}
+ 
++	GDScriptFunction::Opcode validated_opcode = GDScriptFunction::OPCODE_OPERATOR_VALIDATED;
++#ifndef DEBUG_ENABLED
++	if (function->_ember && !valid && HAS_BUILTIN_TYPE(p_left_operand) && HAS_BUILTIN_TYPE(p_right_operand) &&
++			Variant::get_validated_operator_evaluator(p_operator, p_left_operand.type.builtin_type, p_right_operand.type.builtin_type)) {
++		valid = true;
++		validated_opcode = GDScriptFunction::OPCODE_EMBER_DIVIDE; // Looks for the 0 itself.
++	}
++#endif
++
+ 	if (valid) {
+ 		if (p_target.mode == Address::TEMPORARY) {
+ 			Variant::Type result_type = Variant::get_operator_return_type(p_operator, p_left_operand.type.builtin_type, p_right_operand.type.builtin_type);
+@@ -616,7 +627,7 @@ void GDScriptByteCodeGenerator::write_binary_operator(const Address &p_target, V
+ 		// Gather specific operator.
+ 		Variant::ValidatedOperatorEvaluator op_func = Variant::get_validated_operator_evaluator(p_operator, p_left_operand.type.builtin_type, p_right_operand.type.builtin_type);
+ 
+-		append_opcode(GDScriptFunction::OPCODE_OPERATOR_VALIDATED);
++		append_opcode(validated_opcode);
+ 		append(p_left_operand);
+ 		append(p_right_operand);
+ 		append(p_target);
+@@ -1839,8 +1850,13 @@ void GDScriptByteCodeGenerator::write_newline(int p_line) {
  		// Add newline for debugger and stack tracking if enabled in the project settings.
  		append_opcode(GDScriptFunction::OPCODE_LINE);
  		append(p_line);
 -		current_line = p_line;
 +		current_line = p_line & ~GDScriptFunction::EMBER_QUIET_LINE;
++	}
++#ifndef DEBUG_ENABLED
++	if (function->_ember) {
++		function->_ember_lines.push_back(Pair<int, int>(opcodes.size(), p_line & ~GDScriptFunction::EMBER_QUIET_LINE));
  	}
++#endif
  }
  
+ void GDScriptByteCodeGenerator::write_return(const Address &p_return_value, bool p_use_conversion) {
 diff --git a/modules/gdscript/gdscript_function.h b/modules/gdscript/gdscript_function.h
-index 4864112..7635ddb 100644
+index 4864112..94f4750 100644
 --- a/modules/gdscript/gdscript_function.h
 +++ b/modules/gdscript/gdscript_function.h
-@@ -346,6 +346,8 @@ private:
+@@ -153,6 +153,9 @@ public:
+ 	enum Opcode {
+ 		OPCODE_OPERATOR,
+ 		OPCODE_OPERATOR_VALIDATED,
++#ifndef DEBUG_ENABLED
++		OPCODE_EMBER_DIVIDE,
++#endif
+ 		OPCODE_TYPE_TEST_BUILTIN,
+ 		OPCODE_TYPE_TEST_ARRAY,
+ 		OPCODE_TYPE_TEST_DICTIONARY,
+@@ -346,6 +349,8 @@ private:
  
  	StringName name;
  	StringName source;
@@ -113,7 +154,7 @@ index 4864112..7635ddb 100644
  	bool _static = false;
  	Vector<GDScriptDataType> argument_types;
  	// NOTE: This is the expected return type, but coroutines can actually return a `GDScriptFunctionState` object.
-@@ -356,6 +358,10 @@ private:
+@@ -356,6 +361,15 @@ private:
  
  	GDScript *_script = nullptr;
  	int _initial_line = 0;
@@ -121,6 +162,11 @@ index 4864112..7635ddb 100644
 +	// Ember: a line number with this bit is of code that the Ember compiler made up. The debugger never stops there.
 +	static constexpr int EMBER_QUIET_LINE = 1 << 30;
 +	bool _is_inside_ember_line(int p_line) const;
++#ifndef DEBUG_ENABLED
++	// Exported games run without Godot's own checks. Ember scripts keep theirs: a mistake is logged and ends the function.
++	LocalVector<Pair<int, int>> _ember_lines; // Where in the code each line starts, for games without a call stack.
++	Variant _stop_ember(int p_ip, int p_line, const String &p_mistake) const;
++#endif
  	int _argument_count = 0;
  	int _vararg_index = -1;
  	int _stack_size = 0;
@@ -228,13 +274,132 @@ index 70d3506..674637d 100644
  	}
  	return "";
 diff --git a/modules/gdscript/gdscript_vm.cpp b/modules/gdscript/gdscript_vm.cpp
-index d765ef5..466939b 100644
+index d765ef5..3742f88 100644
 --- a/modules/gdscript/gdscript_vm.cpp
 +++ b/modules/gdscript/gdscript_vm.cpp
-@@ -462,6 +462,23 @@ void (*type_init_function_table[])(Variant *) = {
+@@ -217,11 +217,18 @@ void (*type_init_function_table[])(Variant *) = {
+ 	&VariantInitializer<PackedVector4Array>::init, // PACKED_VECTOR4_ARRAY.
+ };
+ 
++#ifdef DEBUG_ENABLED
++#define EMBER_OPCODES_TABLE
++#else
++#define EMBER_OPCODES_TABLE &&OPCODE_EMBER_DIVIDE,
++#endif
++
+ #if defined(__GNUC__) || defined(__clang__)
+ #define OPCODES_TABLE \
+ 	static const void *switch_table_ops[] = { \
+ 		&&OPCODE_OPERATOR, \
+ 		&&OPCODE_OPERATOR_VALIDATED, \
++		EMBER_OPCODES_TABLE \
+ 		&&OPCODE_TYPE_TEST_BUILTIN, \
+ 		&&OPCODE_TYPE_TEST_ARRAY, \
+ 		&&OPCODE_TYPE_TEST_DICTIONARY, \
+@@ -462,6 +469,123 @@ void (*type_init_function_table[])(Variant *) = {
  #define METHOD_CALL_ON_NULL_VALUE_ERROR(method_pointer) "Cannot call method '" + (method_pointer)->get_name() + "' on a null value."
  #define METHOD_CALL_ON_FREED_INSTANCE_ERROR(method_pointer) "Cannot call method '" + (method_pointer)->get_name() + "' on a previously freed instance."
  
++// Whether there is an object to use. A counted one is there as long as something holds it.
++static _FORCE_INLINE_ bool _is_ember_object_there(const Variant *p_value) {
++	if (p_value->get_type() != Variant::OBJECT || *VariantInternal::get_object(p_value) == nullptr) {
++		return false;
++	}
++	const ObjectID id = VariantInternal::get_object_id(p_value);
++	return id.is_ref_counted() || ObjectDB::get_instance(id) != nullptr;
++}
++
++#ifdef DEBUG_ENABLED
++// Without a debugger Godot calls a freed object here too, which closes the game.
++#define EMBER_CHECK_CALL(m_base, m_name) \
++	if (unlikely(_ember && !EngineDebugger::is_active() && (m_base)->get_type() == Variant::OBJECT && !_is_ember_object_there(m_base))) { \
++		err_text = "Cannot call method '" + String(m_name) + "' on a null value or a previously freed instance."; \
++		OPCODE_BREAK; \
++	}
++#define EMBER_CHECK(m_good, m_mistake)
++#else
++#define EMBER_CHECK_CALL(m_base, m_name) \
++	if (_ember && (m_base) != &stack[ADDR_STACK_SELF] && (m_base)->get_type() == Variant::OBJECT && unlikely(!_is_ember_object_there(m_base))) { \
++		retvalue = _stop_ember(ip, line, _get_ember_object_mistake(m_base, m_name)); \
++		OPCODE_BREAK; \
++	}
++#define EMBER_CHECK(m_good, m_mistake) \
++	if (unlikely(!(m_good)) && _ember) { \
++		retvalue = _stop_ember(ip, line, m_mistake); \
++		OPCODE_BREAK; \
++	}
++
++// Whether dividing whole numbers by this closes the game.
++static _FORCE_INLINE_ bool _has_ember_zero(const Variant *p_divisor) {
++	switch (p_divisor->get_type()) {
++		case Variant::INT:
++			return *VariantInternal::get_int(p_divisor) == 0;
++		case Variant::VECTOR2I: {
++			const Vector2i &v = *VariantInternal::get_vector2i(p_divisor);
++			return v.x == 0 || v.y == 0;
++		}
++		case Variant::VECTOR3I: {
++			const Vector3i &v = *VariantInternal::get_vector3i(p_divisor);
++			return v.x == 0 || v.y == 0 || v.z == 0;
++		}
++		case Variant::VECTOR4I: {
++			const Vector4i &v = *VariantInternal::get_vector4i(p_divisor);
++			return v.x == 0 || v.y == 0 || v.z == 0 || v.w == 0;
++		}
++		default:
++			return false;
++	}
++}
++
++static _NO_INLINE_ String _get_ember_operator_mistake(Variant::Operator p_operator, bool p_is_zero) {
++	return p_is_zero ? String("A number was divided by 0.") : vformat("These two values can't be used with '%s'.", Variant::get_operator_name(p_operator));
++}
++
++static _NO_INLINE_ String _get_ember_object_mistake(const Variant *p_base, const String &p_name) {
++	const bool was_there = p_base->get_type() == Variant::OBJECT && VariantInternal::get_object_id(p_base).is_valid();
++	return vformat(was_there ? "'%s' was used on an object that was destroyed." : "'%s' was used on something that isn't there.", p_name);
++}
++
++// Why reading or changing `base.name` failed.
++static _NO_INLINE_ String _get_ember_name_mistake(const Variant *p_base, const String &p_name) {
++	if (p_base->get_type() == Variant::NIL || (p_base->get_type() == Variant::OBJECT && !_is_ember_object_there(p_base))) {
++		return _get_ember_object_mistake(p_base, p_name);
++	}
++	return vformat("'%s' can't be used that way on a value of type %s.", p_name, Variant::get_type_name(p_base->get_type()));
++}
++
++// Why reading or changing `base[key]` failed.
++static _NO_INLINE_ String _get_ember_key_mistake(const Variant *p_base, const Variant *p_key) {
++	const String key = p_key->operator String();
++	if (p_base->is_read_only()) {
++		return vformat("A value that can't change was changed at %s.", key);
++	}
++	if (p_base->get_type() == Variant::DICTIONARY) {
++		return vformat("The dictionary doesn't have the key %s.", key);
++	}
++	if (p_base->is_array() || p_base->get_type() == Variant::STRING) {
++		return vformat("There is no place %s in a %s of size %d.", key, p_base->is_array() ? "list" : "text", p_base->get_indexed_size());
++	}
++	return _get_ember_name_mistake(p_base, key);
++}
++
++static _NO_INLINE_ String _get_ember_call_mistake(const Variant *p_base, const String &p_name) {
++	return p_base->get_type() == Variant::NIL ? _get_ember_object_mistake(p_base, p_name) : vformat("'%s' can't be called like this.", p_name);
++}
++
++_NO_INLINE_ Variant GDScriptFunction::_stop_ember(int p_ip, int p_line, const String &p_mistake) const {
++	for (const Pair<int, int> &start : _ember_lines) {
++		if (start.first > p_ip) {
++			break;
++		}
++		p_line = start.second;
++	}
++	const String function = _script->local_name.is_empty() ? String(name) : _script->local_name.string() + "." + name;
++	_err_print_error(function.utf8().get_data(), String(source).utf8().get_data(), p_line, p_mistake, false, ERR_HANDLER_SCRIPT);
++	return GDScriptHelper::construct_empty_value_for_data_type(return_type);
++}
++#endif // DEBUG_ENABLED
++
 +// A small function that runs while the line it is written in does, like the one in `enemies.where(e => e.is_near)`.
 +bool GDScriptFunction::_is_inside_ember_line(int p_line) const {
 +	if (name != SNAME("<anonymous lambda>")) {
@@ -255,7 +420,7 @@ index d765ef5..466939b 100644
  Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_args, int p_argcount, Callable::CallError &r_err, CallState *p_state) {
  	GodotProfileZoneScript(this, source, name, name, _initial_line);
  
-@@ -502,6 +519,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -502,6 +626,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  	GDScript *script;
  	int ip = 0;
  	int line = _initial_line;
@@ -265,7 +430,7 @@ index d765ef5..466939b 100644
  
  	if (p_state) {
  		// Use existing (supplied) state (awaited).
-@@ -509,6 +529,8 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -509,6 +636,8 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  		instruction_args = (Variant **)&p_state->stack.ptr()[sizeof(Variant) * p_state->stack_size]; // `ptr()` to avoid bounds check.
  		line = p_state->line;
  		ip = p_state->ip;
@@ -274,7 +439,180 @@ index d765ef5..466939b 100644
  		alloca_size = p_state->stack.size();
  		script = p_state->script;
  		p_instance = p_state->instance;
-@@ -3912,14 +3934,23 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -744,6 +873,14 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 				}
+ #endif
+ 
++#ifndef DEBUG_ENABLED
++				if (unlikely(op_signature == 0) && _ember && (op == Variant::OP_DIVIDE || op == Variant::OP_MODULE)) {
++					// The same for Ember: any of these could be a whole number and 0.
++					op_signature = 0xFFFF;
++					_code_ptr[ip + 5] = op_signature;
++				}
++#endif
++
+ 				// Check if this is the first run. If so, store the current signature for the optimized path.
+ 				if (unlikely(op_signature == 0)) {
+ 					static Mutex initializer_mutex;
+@@ -758,6 +895,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 						err_text = "Invalid operands '" + Variant::get_type_name(a->get_type()) + "' and '" + Variant::get_type_name(b->get_type()) + "' in operator '" + Variant::get_operator_name(op) + "'.";
+ #endif
+ 						initializer_mutex.unlock();
++						EMBER_CHECK(false, _get_ember_operator_mistake(op, false));
+ 						OPCODE_BREAK;
+ 					} else {
+ 						Variant::Type ret_type = Variant::get_operator_return_type(op, a_type, b_type);
+@@ -788,7 +926,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 					Variant ret;
+ 					Variant::evaluate(op, *a, *b, ret, valid);
+ #else
++					const bool divides_by_zero = _ember && (op == Variant::OP_DIVIDE || op == Variant::OP_MODULE) && _has_ember_zero(b);
+ 					Variant::evaluate(op, *a, *b, *dst, valid);
++					EMBER_CHECK(valid, _get_ember_operator_mistake(op, divides_by_zero));
+ #endif
+ #ifdef DEBUG_ENABLED
+ 					if (!valid) {
+@@ -825,6 +965,20 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 			}
+ 			DISPATCH_OPCODE;
+ 
++#ifndef DEBUG_ENABLED
++			OPCODE(OPCODE_EMBER_DIVIDE) {
++				GET_VARIANT_PTR(a, 0);
++				GET_VARIANT_PTR(b, 1);
++				GET_VARIANT_PTR(dst, 2);
++
++				EMBER_CHECK(!_has_ember_zero(b), _get_ember_operator_mistake(Variant::OP_DIVIDE, true));
++				_operator_funcs_ptr[_code_ptr[ip + 4]](a, b, dst);
++
++				ip += 5;
++			}
++			DISPATCH_OPCODE;
++#endif // DEBUG_ENABLED
++
+ 			OPCODE(OPCODE_TYPE_TEST_BUILTIN) {
+ 				CHECK_SPACE(4);
+ 
+@@ -965,6 +1119,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 				dst->set(*index, *value, &valid, &err_code);
+ #else
+ 				dst->set(*index, *value, &valid);
++				EMBER_CHECK(valid, _get_ember_key_mistake(dst, index));
+ #endif
+ #ifdef DEBUG_ENABLED
+ 				if (!valid) {
+@@ -1011,6 +1166,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 
+ 				bool valid;
+ 				setter(dst, index, value, &valid);
++				EMBER_CHECK(valid, _get_ember_key_mistake(dst, index));
+ 
+ #ifdef DEBUG_ENABLED
+ 				if (!valid) {
+@@ -1047,6 +1203,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 
+ 				bool oob;
+ 				setter(dst, int_index, value, &oob);
++				EMBER_CHECK(!oob, _get_ember_key_mistake(dst, index));
+ 
+ #ifdef DEBUG_ENABLED
+ 				if (oob) {
+@@ -1081,8 +1238,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 				Variant::VariantGetError err_code;
+ 				Variant ret = src->get(*index, &valid, &err_code);
+ #else
+-				*dst = src->get(*index, &valid);
+-
++				Variant ret = src->get(*index, &valid);
++				EMBER_CHECK(valid, _get_ember_key_mistake(src, index));
++				*dst = std::move(ret);
+ #endif
+ #ifdef DEBUG_ENABLED
+ 				if (!valid) {
+@@ -1122,6 +1280,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 				getter(src, key, &ret, &valid);
+ #else
+ 				getter(src, key, dst, &valid);
++				EMBER_CHECK(valid, _get_ember_key_mistake(src, key));
+ #endif
+ #ifdef DEBUG_ENABLED
+ 				if (!valid) {
+@@ -1155,6 +1314,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 
+ 				bool oob;
+ 				getter(src, int_index, dst, &oob);
++				EMBER_CHECK(!oob, _get_ember_key_mistake(src, index));
+ 
+ #ifdef DEBUG_ENABLED
+ 				if (oob) {
+@@ -1185,6 +1345,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 
+ 				bool valid;
+ 				dst->set_named(*index, *value, valid);
++				EMBER_CHECK(valid, _get_ember_name_mistake(dst, *index));
+ 
+ #ifdef DEBUG_ENABLED
+ 				if (!valid) {
+@@ -1241,7 +1402,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 				Variant ret = src->get_named(*index, valid);
+ 
+ #else
+-				*dst = src->get_named(*index, valid);
++				Variant ret = src->get_named(*index, valid);
++				EMBER_CHECK(valid, _get_ember_name_mistake(src, *index));
++				*dst = std::move(ret);
+ #endif
+ #ifdef DEBUG_ENABLED
+ 				if (!valid) {
+@@ -1909,6 +2072,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 
+ 				GET_INSTRUCTION_ARG(base, argc);
+ 				Variant **argptrs = instruction_args;
++				EMBER_CHECK_CALL(base, *methodname);
+ 
+ #ifdef DEBUG_ENABLED
+ 				uint64_t call_time = 0;
+@@ -1961,6 +2125,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 				} else {
+ 					base->callp(*methodname, (const Variant **)argptrs, argc, temp_ret, err);
+ 				}
++				EMBER_CHECK(err.error == Callable::CallError::CALL_OK, _get_ember_call_mistake(base, *methodname));
+ #ifdef DEBUG_ENABLED
+ 
+ 				if (GDScriptLanguage::get_singleton()->profiling) {
+@@ -2047,6 +2212,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 					OPCODE_BREAK;
+ 				}
+ #else
++				EMBER_CHECK(!_ember || _is_ember_object_there(base), _get_ember_object_mistake(base, method->get_name()));
+ 				Object *base_obj = base->operator Object *();
+ #endif
+ 				Variant **argptrs = instruction_args;
+@@ -2067,6 +2233,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 				} else {
+ 					temp_ret = method->call(base_obj, (const Variant **)argptrs, argc, err);
+ 				}
++				EMBER_CHECK(err.error == Callable::CallError::CALL_OK, _get_ember_call_mistake(base, method->get_name()));
+ 
+ #ifdef DEBUG_ENABLED
+ 
+@@ -2292,6 +2459,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 					OPCODE_BREAK;
+ 				}
+ #else
++				EMBER_CHECK(!_ember || _is_ember_object_there(base), _get_ember_object_mistake(base, method->get_name()));
+ 				Object *base_obj = *VariantInternal::get_object(base);
+ #endif
+ 
+@@ -2345,6 +2513,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 					OPCODE_BREAK;
+ 				}
+ #else
++				EMBER_CHECK(!_ember || _is_ember_object_there(base), _get_ember_object_mistake(base, method->get_name()));
+ 				Object *base_obj = *VariantInternal::get_object(base);
+ #endif
+ 				Variant **argptrs = instruction_args;
+@@ -3912,14 +4081,23 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  			OPCODE(OPCODE_LINE) {
  				CHECK_SPACE(2);
  
@@ -300,7 +638,7 @@ index d765ef5..466939b 100644
  						if (EngineDebugger::get_script_debugger()->get_depth() <= 0) {
  							EngineDebugger::get_script_debugger()->set_lines_left(EngineDebugger::get_script_debugger()->get_lines_left() - 1);
  						}
-@@ -3928,7 +3959,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -3928,7 +4106,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  						}
  					}
  

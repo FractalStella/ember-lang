@@ -1,0 +1,5 @@
+class ItemEmber
+
+int price = 3;
+
+int cost(int amount) => price * amount;

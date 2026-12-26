@@ -1,0 +1,14 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="main"]
+[ext_resource type="Script" path="res://in_ember.ember" id="ember"]
+[ext_resource type="Script" path="res://in_gdscript.gd" id="gdscript"]
+
+[node name="Main" type="Node"]
+script = ExtResource("main")
+
+[node name="Ember" type="Node" parent="."]
+script = ExtResource("ember")
+
+[node name="GDScript" type="Node" parent="."]
+script = ExtResource("gdscript")

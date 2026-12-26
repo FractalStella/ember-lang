@@ -6,6 +6,7 @@ class Main : Node
 late Car car;
 int zero = 0;
 int[] numbers = [1, 2];
+PackedInt32Array packed = PackedInt32Array([1, 2]);
 Dictionary<string, int> prices = { "apple": 3 };
 int went_on = 0;
 int stopped = 0;
@@ -19,6 +20,8 @@ void ready() {
     write_gone();
     count_gone();
     signal_gone();
+    expect(count_children_gone() == 0, "a function of Godot of something destroyed");
+    hide_gone();
     chain_gone();
     in_condition();
     in_loop();
@@ -26,9 +29,16 @@ void ready() {
     expect(divide() == 0, "dividing by 0");
     expect(rest() == 0, "the rest of a division by 0");
     divide_into();
+    expect(divide_vector() == Vector2i.ZERO, "dividing a vector by 0");
     expect(past_the_end() == 0, "reading past the end");
     write_past_the_end();
+    add_past_the_end();
+    expect(packed_past_the_end() == 0, "reading past the end of a packed list");
+    write_packed_past_the_end();
+    expect(letter_past_the_end() == "", "reading past the end of a text");
+    expect(from_the_end() == 1, "a place counted from the end");
     expect(missing_key() == 0, "a key that isn't there");
+    add_to_missing_key();
     expect(first_of_none() == 0, "first() of an empty list");
     expect(give_list().size() == 0, "a function that gives a list");
     expect(give_text() == "", "a function that gives text");
@@ -85,6 +95,17 @@ void signal_gone() {
     went_on++;
 }
 
+int count_children_gone() {
+    int count = car.get_child_count();
+    went_on++;
+    return count + 1;
+}
+
+void hide_gone() {
+    car.hide();
+    went_on++;
+}
+
 void chain_gone() {
     car.next?.drive(5);
     went_on++;
@@ -126,6 +147,12 @@ void divide_into() {
     went_on++;
 }
 
+Vector2i divide_vector() {
+    Vector2i result = Vector2i(5, 5) / zero;
+    went_on++;
+    return result;
+}
+
 int past_the_end() {
     int result = numbers[7];
     went_on++;
@@ -134,6 +161,35 @@ int past_the_end() {
 
 void write_past_the_end() {
     numbers[7] = 3;
+    went_on++;
+}
+
+void add_past_the_end() {
+    numbers[-3] += 3;
+    went_on++;
+}
+
+int packed_past_the_end() {
+    int result = packed[2];
+    went_on++;
+    return result + 1;
+}
+
+void write_packed_past_the_end() {
+    packed[2] = 3;
+    went_on++;
+}
+
+string letter_past_the_end() {
+    string letter = "abc"[numbers.size() + 1];
+    went_on++;
+    return letter + "!";
+}
+
+int from_the_end() => numbers[-2];
+
+void add_to_missing_key() {
+    prices["pear"] += 1;
     went_on++;
 }
 
