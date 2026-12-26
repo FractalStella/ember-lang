@@ -1,0 +1,6 @@
+class Loose : Node
+
+/// Stands in no scene: the compiler doesn't know what `$Menu` is.
+
+int timers() => $Menu.get_children().of_type(Timer).size();
+int named(string word) => $Menu.get_children().where(n => n.name == word).size();

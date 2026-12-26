@@ -68,7 +68,10 @@ impl Checker<'_, '_> {
         (self.asked, self.called) = (None, called);
         let skipped = chain(target) == Some(true);
         if name.text.is_empty() || ty.is_unknown() {
-            return Type::Unknown;
+            // A node of a script that stands in no scene yet: what every node has is known all the same.
+            let node = self.world.godot_class("Node").filter(|_| matches!(target.kind, ValueKind::Node { .. }));
+            let Some(node) = node.filter(|n| self.world.member(*n, &name.text).is_some()) else { return Type::Unknown };
+            return self.class_member(value, node, name, false);
         }
         let mut solid = ty.solid();
         match &ty {
