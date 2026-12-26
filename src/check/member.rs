@@ -68,7 +68,10 @@ impl Checker<'_, '_> {
         (self.asked, self.called) = (None, called);
         let skipped = chain(target) == Some(true);
         if name.text.is_empty() || ty.is_unknown() {
-            return Type::Unknown;
+            // A node of a script that stands in no scene yet: what every node has is known all the same.
+            let node = self.world.godot_class("Node").filter(|_| matches!(target.kind, ValueKind::Node { .. }));
+            let Some(node) = node.filter(|n| self.world.member(*n, &name.text).is_some()) else { return Type::Unknown };
+            return when_reached(self.class_member(value, node, name, false), safe || skipped);
         }
         let mut solid = ty.solid();
         match &ty {
@@ -98,8 +101,7 @@ impl Checker<'_, '_> {
             self.flow.destroyed.remove(&path);
             self.warn(target.span, "just_destroyed", format!("{} was just destroyed", self.short_text(target)));
         }
-        let found = self.member_of(value, &solid, name);
-        if (safe || skipped) && !matches!(found, Type::Void | Type::Function(_) | Type::Signal(_)) { found.nullable() } else { found }
+        when_reached(self.member_of(value, &solid, name), safe || skipped)
     }
 
     /// A member of an object or value.
@@ -390,6 +392,11 @@ fn csharp_name(name: &str) -> &'static [&'static str] {
 /// The end of a message about a mistyped name.
 fn near<'a>(name: &str, known: impl IntoIterator<Item = &'a str>) -> String {
     closest(name, known).map(|k| format!(", did you mean {k}?")).unwrap_or_default()
+}
+
+/// What a member gives. After a `?.` it is null when there was nothing to reach it on.
+fn when_reached(found: Type, safe: bool) -> Type {
+    if safe && !matches!(found, Type::Void | Type::Function(_) | Type::Signal(_)) { found.nullable() } else { found }
 }
 
 /// Whether a `?.` comes earlier in the same chain, so the rest is skipped with it.

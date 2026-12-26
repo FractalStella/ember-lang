@@ -44,6 +44,7 @@ void run() {
     limits();
     copies();
     counting();
+    in_no_scene();
     same("left out constants", left_out(1, last: 5), "1 1 9 (0.0, 1.0, 0.0) 5");
     anything();
     nobody_reads();
@@ -189,6 +190,18 @@ void fast() {
     }
     await 0.2s;
     same("every 0 seconds", ticks, 3);
+}
+
+/// What a script that stands in no scene does with the nodes below it.
+void in_no_scene() {
+    Loose loose = new Loose();
+    Node menu = new Node { name = "Menu" };
+    loose.add_child(menu);
+    menu.add_child(new Timer { name = "Clock" });
+    menu.add_child(new Node { name = "Other" });
+    same("of_type below a node in no scene", loose.timers(), 1);
+    same("where below a node in no scene", loose.named("Other"), 1);
+    loose.free();
 }
 
 class Pocket {

@@ -225,3 +225,17 @@ fn habits_from_other_languages() {
     expect_in_function("print(Vector2.Zero);  //! Vector2 has no \"Zero\", did you mean ZERO?");
     expect_in_class("func go()  //! write void name() { }");
 }
+
+/// The script stands in no scene, so nobody knows what `$Menu` is. It is a node, though.
+#[test]
+fn a_node_in_no_scene_has_what_every_node_has() {
+    expect_in_class("int f() => $Menu.get_children().of_type(Button).where(b => b.disabled).size();");
+    expect_in_class("int f() => $Menu.get_children().where(n => n.name != \"x\").size();");
+    expect_in_class("void f() => $Menu.text = \"Hello\";");
+    // `?.` can leave the rest out, as it does on a node that is known.
+    expect_in_class("string f() => $Door?.name ?? \"none\";");
+    expect_in_class("string f() => $Door?.name;  //! $Door?.name can be null");
+    expect_in_class("string f() => $Door?.get_parent().name;  //! $Door?.get_parent().name can be null");
+    // The class of what a function gives is checked too.
+    expect_in_class("Button f() => $Menu.get_child(0);  //! this may not be a Button");
+}
