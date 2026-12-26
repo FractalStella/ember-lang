@@ -126,7 +126,7 @@ fn every_frame() {
         "void process(float delta) {\nrotate_y(delta);\nafter 1s print(1);  //? every_frame: process() runs every frame, so this after starts again each time\n}",
     );
     expect_in_class(
-        "void process(float delta) => await 1s;  //? every_frame: process() runs every frame, so this await starts again each time",
+        "void process(float delta) => await 1s;  //? every_frame: process() runs every frame, so this await starts again each time | unused: nobody uses delta",
     );
 }
 

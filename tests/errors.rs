@@ -122,7 +122,7 @@ fn switch_without_a_value() {
 #[test]
 fn engine_properties_are_enums() {
     expect_in_class("void f() => Input.mouse_mode = 2;  //! mouse_mode is an Input.MouseMode, this is an int");
-    expect_in_class("void f() => Input.mouse_mode = Input.MouseMode.Captured;");
+    expect_in_class("void f() => Input.mouse_mode = Input.MOUSE_MODE_CAPTURED;");
 }
 
 #[test]
