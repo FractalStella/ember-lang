@@ -121,3 +121,13 @@ fn time_from_a_call() {
         "float wait() => 1.0;\nvoid f() {\n    cooldown wait();  //! put the time in brackets: cooldown (wait(...))\n    cooldown_ok();\n}\nvoid cooldown_ok() {\n    cooldown (wait());\n}",
     );
 }
+
+#[test]
+fn a_shared_node_that_is_no_autoload_yet_says_how_to_reach_it() {
+    let game = ("game.ember", "class Game : Node\n\nint night = 1;\n");
+    let here = "class Test : Node\nvoid test() => print(Game.night);  //! night belongs to each object: you need a Game to use it, or make Game an autoload\n";
+    expect(&[game, ("test.ember", here)]);
+    let body = ("body.ember", "class Body : Node2D\n\nint health = 1;\n");
+    let here = "class Test : Node\nvoid test() => print(Body.health);  //! health belongs to each object: you need a Body to use it\n";
+    expect(&[body, ("test.ember", here)]);
+}

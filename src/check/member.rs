@@ -159,7 +159,11 @@ impl Checker<'_, '_> {
         self.used.insert((member.owner.unwrap_or(class), name.text.clone()));
         if is_static && !member.is_static {
             let what = if matches!(member.kind, MemberKind::Function(_)) { "is not static" } else { "belongs to each object" };
-            self.error(name.span, format!("{} {what}: you need {} to use it", name.text, self.world.a(&Type::Class(class))));
+            // A plain Node is what the scripts that every scene shares are made of.
+            let shared = self.world.parent_godot_class(class).is_some_and(|g| self.world.class_name(g) == "Node");
+            let autoload = if shared { format!(", or make {} an autoload", self.world.class_name(class)) } else { String::new() };
+            let object = self.world.a(&Type::Class(class));
+            self.error(name.span, format!("{} {what}: you need {object} to use it{autoload}", name.text));
         }
         self.use_member(value, member, None)
     }
