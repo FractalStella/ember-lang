@@ -205,6 +205,7 @@ fn a_line_that_cant_be_read_gives_one_error() {
 
 #[test]
 fn habits_from_other_languages() {
+    expect_in_function("Node? found = null;\nfound = get_node_or_null(\"Door\") else return;  //! else only goes with a new variable: make one here, then give it on");
     expect_in_function("elif (health > 1) print(1);  //! use else if");
     expect_in_function("int whole = (int)3.5;  //! write int(...)");
     expect_in_function("GD.Print(health);  //! use print(...)");

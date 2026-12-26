@@ -344,6 +344,12 @@ impl Parser<'_> {
         if let Some((_, operator)) = CHANGES.iter().find(|(sign, _)| self.is_sign(sign)) {
             self.next();
             let value = self.value();
+            // `player = find(Player) else return;`
+            if self.is_word("else") && matches!(self.word_at(1), Some("return" | "break" | "continue" | "go")) {
+                self.error(self.here(), "else only goes with a new variable: make one here, then give it on");
+                self.next();
+                self.leave();
+            }
             return self.done(start, StatementKind::Assign { target, operator: *operator, value });
         }
         for (sign, up) in [("++", true), ("--", false)] {
