@@ -304,7 +304,7 @@ impl Checker<'_, '_> {
         let a = self.value(first, nullable.as_ref());
         if !a.is_nullable() && !a.is_unknown() {
             let can_be_destroyed = a.class().is_some_and(|c| self.world.can_be_destroyed(c));
-            if !can_be_destroyed {
+            if !can_be_destroyed && !self.may_be_empty(first) {
                 self.warn(first.span, "always_true", format!("{} is never null", self.short_text(first)));
             }
         }
@@ -341,8 +341,15 @@ impl Checker<'_, '_> {
         self.error(span, format!("{place} can't use await"));
     }
 
+    /// A resource that the engine holds, such as `environment.sky`: it can be empty, though its type doesn't say so.
+    pub(super) fn may_be_empty(&self, value: &Value) -> bool {
+        let Some(Use::Member { member, .. }) = self.notes[self.file].uses.get(&value.inner().id) else { return false };
+        matches!(self.member_type(member), Type::Class(_)) && member.owner.is_none_or(|owner| self.world.script(owner).is_none())
+    }
+
+    /// Only for a line right in the function: one inside an `if` waits for its moment. A body behind `=>` has one scope less.
     pub(super) fn warn_every_frame(&mut self, span: Span, word: &str) {
-        if self.function.is_every_frame && self.function.depth == 0 {
+        if self.function.is_every_frame && self.function.depth == 0 && self.scopes.len() <= 2 {
             let name = self.function.name.clone();
             self.warn(span, "every_frame", format!("{name}() runs every frame, so this {word} starts again each time"));
         }

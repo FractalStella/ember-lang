@@ -225,6 +225,19 @@ impl<'p> World<'p> {
         self.line(id).find(|c| self.script(*c).is_none())
     }
 
+    /// Whether an interface of this class, or of one it is built on, asks for a member with this name.
+    pub fn is_from_interface(&self, id: ClassId, name: &str) -> bool {
+        let mut interfaces: Vec<ClassId> = self.line(id).filter_map(|c| self.script(c)).flat_map(|c| c.interfaces.clone()).collect();
+        while let Some(interface) = interfaces.pop() {
+            let Some(promise) = self.script(interface) else { continue };
+            if promise.members.contains_key(name) {
+                return true;
+            }
+            interfaces.extend(&promise.interfaces);
+        }
+        false
+    }
+
     /// Whether `id` is `base`, or built on it, or has promised it.
     pub fn is_built_on(&self, id: ClassId, base: ClassId) -> bool {
         self.line(id)

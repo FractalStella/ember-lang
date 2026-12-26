@@ -166,6 +166,8 @@ struct Function {
     is_static: bool,
     /// Runs every frame
     is_every_frame: bool,
+    /// A parent class or an interface asks for these parameters, needed here or not.
+    parameters_are_given: bool,
     limit: Limit,
     /// How many small functions and delayed lines are around this code.
     depth: usize,

@@ -124,7 +124,22 @@ impl Godot {
     }
 
     pub(super) fn read_members(&self, class: &str, text: &'static str) -> HashMap<&'static str, Member> {
-        text.lines().flat_map(|line| self.read_member(class, line)).collect()
+        let mut members: HashMap<_, _> = text.lines().flat_map(|line| self.read_member(class, line)).collect();
+        // Godot lists `mouse_mode` as an int, and only `get_mouse_mode()` says which enum it is.
+        let enums: Vec<(&str, Type)> = members
+            .iter()
+            .filter(|(_, member)| matches!(member, Member::Property { ty: Type::Int, .. }))
+            .filter_map(|(name, _)| match members.get(format!("get_{name}").as_str()) {
+                Some(Member::Function(getter)) if matches!(getter.gives, Some(Type::Enum(_))) => Some((*name, getter.gives.clone()?)),
+                _ => None,
+            })
+            .collect();
+        for (name, better) in enums {
+            if let Some(Member::Property { ty, .. }) = members.get_mut(name) {
+                *ty = better;
+            }
+        }
+        members
     }
 
     /// The members one line adds: an enum also adds its values.
