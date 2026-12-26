@@ -436,13 +436,6 @@ pub(super) fn path_parts(span: Span, text: &str) -> impl Iterator<Item = Span> {
 }
 
 /// A text with these parts replaced. They don't overlap.
-/// Where a place in a text is once `edits` are made.
-fn moved(at: u32, edits: &[Edit]) -> u32 {
-    let before = edits.iter().filter(|e| e.span.end <= at);
-    let (grown, gone) = before.fold((0, 0), |(grown, gone), e| (grown + e.text.len() as u32, gone + e.span.end - e.span.start));
-    at + grown - gone
-}
-
 pub fn apply(text: &str, edits: &[Edit]) -> String {
     let mut edits: Vec<&Edit> = edits.iter().collect();
     edits.sort_by_key(|e| e.span.start);
