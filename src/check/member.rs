@@ -132,6 +132,10 @@ impl Checker<'_, '_> {
 
     /// The members of Godot's values, with the right types filled in for lists and dictionaries.
     pub(super) fn value_member(&self, target: &Type, name: &str) -> Option<Type> {
+        // `died.emit` without a call, for `.connect(died.emit)` and `.bind`: it takes what the signal sends.
+        if let (Type::Signal(sent), "emit") = (target, name) {
+            return Some(Type::Function(Arc::new(Signature { parameters: sent.to_vec(), needed: sent.len(), gives: Type::Void })));
+        }
         let member = self.world.godot.values.get(godot_value(target)?)?.members.get(name)?;
         let ty = self.member_type(&world::from_godot(name, None, member));
         let Type::Function(signature) = &ty else { return Some(ty) };
