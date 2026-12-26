@@ -127,6 +127,33 @@ fn every_frame() {
     );
 }
 
+/// Inside an `if` a tween or a wait has its own moment.
+#[test]
+fn every_frame_only_directly() {
+    expect_in_class("void process(float delta) {\nrotate_y(delta);\nif (position.y < 0.0) {\nafter 1s print(1);\ntween position.y to 1.0 in 1s;\n}\n}");
+}
+
+#[test]
+fn given_parameters() {
+    expect(&[
+        ("item.ember", "abstract class Item : Node\nabstract void use(int amount);"),
+        ("lamp.ember", "class Lamp : Item\noverride void use(int amount) => print(1);"),
+        ("usable.ember", "interface Usable\nvoid touch(int amount);"),
+        ("door.ember", "class Door : Node, Usable\nvoid touch(int amount) => print(1);"),
+    ]);
+}
+
+/// Resources that the engine holds are often empty, and their type doesn't say so.
+#[test]
+fn engine_resources_may_be_empty() {
+    expect_in_class("void test(WorldEnvironment world) {\nEnvironment found = world.environment else return;\nprint(found.sky?.sky_material);\n}");
+}
+
+#[test]
+fn engine_properties_know_their_enum() {
+    expect_in_class("Input.MouseMode before = Input.MOUSE_MODE_VISIBLE;\nvoid test() {\nbefore = Input.mouse_mode;\nInput.mouse_mode = Input.MOUSE_MODE_HIDDEN;\nInput.mouse_mode = before;\n}");
+}
+
 #[test]
 fn slow_find() {
     expect_in_class(

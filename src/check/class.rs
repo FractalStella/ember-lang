@@ -374,6 +374,11 @@ impl Checker<'_, '_> {
         self.run(function, |c| {
             for (id, name, ty) in parameters {
                 c.declare(name, *id, ty.clone());
+                if c.function.parameters_are_given
+                    && let Some(parameter) = c.variable(&name.text)
+                {
+                    parameter.may_be_unused = true;
+                }
             }
             match (body, &gives) {
                 (Body::Line(line), Some(gives)) if matches!(line.kind, StatementKind::Value(_)) => {
@@ -430,6 +435,7 @@ impl Checker<'_, '_> {
             gives: Some(info.gives.clone()).filter(|g| *g != Type::Void),
             is_static: m.is_static,
             is_every_frame: info.callback.as_deref().is_some_and(|c| EVERY_FRAME.contains(&c)),
+            parameters_are_given: m.is_override || self.world.is_from_interface(class, &name.text),
             limit: if state.is_some() && name.text == "exit" { Limit::Exit } else { Limit::None },
             changed: changed_in(body),
             ..Running::default()

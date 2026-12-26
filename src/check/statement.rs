@@ -200,7 +200,7 @@ impl<'p> Checker<'_, 'p> {
                     Some(wanted) => self.give(value, wanted, &name.text),
                     None => self.value(value, None),
                 };
-                if !given.is_nullable() && !given.is_unknown() {
+                if !given.is_nullable() && !given.is_unknown() && !self.may_be_empty(value) {
                     self.warn(otherwise.span, "always_true", "this never happens: the value is never null");
                 }
                 let after = self.flow.clone();

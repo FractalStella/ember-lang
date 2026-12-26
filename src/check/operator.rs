@@ -84,7 +84,7 @@ impl Checker<'_, '_> {
                     let solid = ty.solid();
                     self.learn(&mut no, checked, solid);
                 }
-            } else if !can_be_gone && !ty.is_unknown() {
+            } else if !can_be_gone && !ty.is_unknown() && !self.may_be_empty(checked) {
                 self.warn(checked.span, "always_true", format!("{} is never null", self.short_text(checked)));
             }
         } else if a.is_nullable() != b.is_nullable() && a != Type::Variant && b != Type::Variant {
