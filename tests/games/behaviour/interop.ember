@@ -11,6 +11,11 @@ void run() {
     same("static", GdEnemy.kinds().size(), 2);
     enemy.anything = 5;
     same("untyped", enemy.anything as int ?? 0, 5);
+    enemy.bag = { "name": "sword" };
+    same("a plain dictionary", enemy.pack({ "list": [1, 2] }), 4);
+    enemy.anything = { "count": 3 };
+    Dictionary<string, int> counts = enemy.anything as Dictionary<string, int> ?? {};
+    same("a plain one is read with types", counts["count"], 3);
     Ogre ogre = new Ogre();
     same("built on gdscript", ogre.take_damage(10), 95);
     same("no name", ogre.loose(), 6);

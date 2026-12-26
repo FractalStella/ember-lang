@@ -377,3 +377,15 @@ fn stops_when_asked() {
     let mut rest = String::new();
     editor.output.read_to_string(&mut rest).unwrap();
 }
+
+#[test]
+fn renames_with_a_mistake_in_a_closed_file() {
+    let door = "class Door : Node\n\nvoid open(Enemy guard) {\n    guard.healt = 0;\n}\n";
+    let mut editor = Editor::start("rename beside", &[("enemy.ember", ENEMY), ("door.ember", door)]);
+    editor.open("enemy.ember", ENEMY);
+    let answer = editor.whole_answer("textDocument/rename", editor.at("enemy.ember", ENEMY, "health").with("newName", "life"));
+    assert!(answer.get("error").is_null(), "{answer}");
+    let Json::Object(changes) = answer.get("result").get("changes") else { panic!("{answer}") };
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].1.list().len(), 2);
+}

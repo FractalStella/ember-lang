@@ -237,6 +237,8 @@ fn guess_type(value: &str) -> Option<String> {
         "int"
     } else if value.parse::<f64>().is_ok() {
         "float"
+    } else if value.starts_with(['{', '[']) && after_brackets(value).trim().is_empty() {
+        if value.starts_with('{') { "Dictionary" } else { "Array" }
     } else {
         let name = value.split(['(', '.']).next()?;
         let made = value[name.len()..].starts_with('(') || value[name.len()..].starts_with(".new(");

@@ -380,7 +380,11 @@ impl Checker<'_, '_> {
 
     fn list(&mut self, items: &[Value], expected: Option<&Type>) -> Type {
         let expected = expected.map(|t| t.solid());
-        let wanted = expected.as_ref().and_then(super::fit::list_item).filter(|t| !t.is_unknown());
+        let wanted = match expected {
+            // Plain, as the dictionary below.
+            Some(Type::Variant) => Some(Type::Variant),
+            _ => expected.as_ref().and_then(super::fit::list_item).filter(|t| !t.is_unknown()),
+        };
         if let Some(item) = wanted {
             for value in items {
                 self.give(value, &item, "");
@@ -400,7 +404,13 @@ impl Checker<'_, '_> {
     }
 
     fn dictionary(&mut self, pairs: &[(Value, Value)], expected: Option<&Type>) -> Type {
-        if let Some(Type::Dictionary(pair)) = expected.map(|t| t.solid()) {
+        // For something without a type it is a plain one, as in GDScript: the script it goes to may add anything.
+        let wanted = match expected.map(|t| t.solid()) {
+            Some(Type::Dictionary(pair)) => Some(pair),
+            Some(Type::Variant) => Some(Arc::new((Type::Variant, Type::Variant))),
+            _ => None,
+        };
+        if let Some(pair) = wanted {
             for (key, value) in pairs {
                 self.give(key, &pair.0, "the key");
                 self.give(value, &pair.1, "");
