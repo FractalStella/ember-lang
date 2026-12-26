@@ -109,6 +109,7 @@ if (data is int) health = data;    // fine
 ```
 
 - JSON turns every number into `100.0`. `as int` accepts that when it's a whole number, so saved values don't silently become the fallback. **[S6]**
+- `as string[]` and `as Dictionary<string, int>` look at every part, by the same rules. When all fit you get a list of that type: the same one if it had the type already, else a new one. JSON has only texts as keys, so `"3"` is a number there.
 - `clamp`, `min`, `max`, `abs` and `lerp` give back the type you put in.
 
 A list of anything is `Variant[]`. A plain `Dictionary`, without `<...>`, holds anything.

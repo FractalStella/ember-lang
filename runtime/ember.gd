@@ -363,6 +363,40 @@ static func whole(value: Variant) -> Variant:
 	return value if value is int else null
 
 
+static func whole_key(value: Variant) -> Variant:
+	return value.to_int() if value is String and value.is_valid_int() else whole(value)
+
+
+## A list as one of the type of [param made]: itself when it is one already, else a new one. Null when a part doesn't fit.
+static func as_list(from: Variant, made: Array, fitting: Callable) -> Variant:
+	if typeof(from) >= TYPE_PACKED_BYTE_ARRAY:
+		from = Array(from)
+	if not from is Array or from.is_same_typed(made):
+		return from if from is Array else null
+	for part: Variant in from:
+		var fit: Variant = fitting.call(part)
+		if fit == null and (part != null or not _takes_null(made.get_typed_builtin())):
+			return null
+		made.append(fit)
+	return made
+
+
+static func _takes_null(kind: int) -> bool:
+	return kind == TYPE_NIL or kind == TYPE_OBJECT
+
+
+static func as_dictionary(from: Variant, made: Dictionary, fitting_key: Callable, fitting: Callable) -> Variant:
+	if not from is Dictionary or from.is_same_typed(made):
+		return from if from is Dictionary else null
+	for key: Variant in from:
+		var fit_key: Variant = fitting_key.call(key)
+		var fit: Variant = fitting.call(from[key])
+		if fit_key == null or fit == null and (from[key] != null or not _takes_null(made.get_typed_value_builtin())):
+			return null
+		made[fit_key] = fit
+	return made
+
+
 static func text(value: Variant, format: String) -> String:
 	var parts := format.split(".")
 	var shown := str(value)
