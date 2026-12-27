@@ -4,9 +4,6 @@
 name: Engine
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-wpd8ww]
-    paths: [engine/**, src/**, runtime/**, tests/**, .github/workflows/engine.yml]
 permissions:
   contents: read
 concurrency:
