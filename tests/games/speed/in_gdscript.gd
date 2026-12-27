@@ -47,6 +47,14 @@ func list_write(count: int) -> int:
 	return list[5]
 
 
+func list_fill(count: int) -> int:
+	var list: Array[int] = numbers.duplicate()
+	for round in count / SIZE:
+		for i in SIZE:
+			list[i] = i
+	return list[5]
+
+
 func list_change(count: int) -> int:
 	var list: Array[int] = numbers.duplicate()
 	for i in count:
@@ -271,6 +279,13 @@ func filter(count: int) -> int:
 	var total: int = 0
 	for round in count / SIZE:
 		total += numbers.filter(func(n: int) -> bool: return n > 500).size()
+	return total
+
+
+func filter_nodes(count: int) -> int:
+	var total: int = 0
+	for round in count / SIZE:
+		total += enemies.filter(func(one: EnemyGDScript) -> bool: return one.health > 3).size()
 	return total
 
 

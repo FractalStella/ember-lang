@@ -6,11 +6,11 @@ const ROUNDS := 25
 const COUNT := 40000
 
 const CASES: Array[StringName] = [
-	&"list_read", &"list_write", &"list_change", &"list_of_lists", &"packed_read", &"text_read", &"dictionary_read",
+	&"list_read", &"list_write", &"list_fill", &"list_change", &"list_of_lists", &"packed_read", &"text_read", &"dictionary_read",
 	&"dictionary_write", &"object_call", &"object_read", &"object_write", &"object_change", &"object_in_list",
 	&"counted_call", &"godot_call", &"godot_read", &"whole_division", &"remainder", &"vector_division", &"own_field",
 	&"own_call", &"plain_numbers", &"plain_vectors", &"while_loop", &"each_number", &"each_node", &"each_counted",
-	&"choices", &"one_of_three", &"small_function", &"filter", &"sort", &"all_of_them",
+	&"choices", &"one_of_three", &"small_function", &"filter", &"filter_nodes", &"sort", &"all_of_them",
 ]
 
 

@@ -174,7 +174,7 @@ jobs:
               now $way >out/$way-now-$run.txt
               before $way >out/$way-before-$run.txt
             done
-            { echo "## $way"; tests/speed_table.py before=out/$way-before-1.txt,out/$way-before-2.txt now=out/$way-now-1.txt,out/$way-now-2.txt; } |
+            { echo "## $way"; python3 tests/speed_table.py before=out/$way-before-1.txt,out/$way-before-2.txt now=out/$way-now-1.txt,out/$way-now-2.txt; } |
               tee -a "$GITHUB_STEP_SUMMARY" || true
             grep -h "WRONG\|ERROR" out/$way-*.txt || true
           done

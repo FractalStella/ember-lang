@@ -389,9 +389,11 @@ impl Maker<'_, '_> {
         };
         let name = self.local_name(&local);
         let can_be_gone = item.class().is_some_and(|c| self.world.can_be_destroyed(c));
-        let needs_step = can_be_gone || local.is_shared || item != local.ty;
-        let step = if needs_step { self.name("i") } else { name.clone() };
         let item_type = self.type_ref(&item);
+        // In an export the engine passes over what was destroyed, when the loop has a written type.
+        let engine_skips = self.for_export && !item.is_nullable() && item_type != "Variant";
+        let needs_step = (can_be_gone && !engine_skips) || local.is_shared || item != local.ty;
+        let step = if needs_step { self.name("i") } else { name.clone() };
         let written = if needs_step || item_type == "Variant" { String::new() } else { format!(": {item_type}") };
         self.push(format!("for {step}{written} in {}:", code.text));
         self.in_loop(Around::Loop, |m| {

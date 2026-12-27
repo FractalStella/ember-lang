@@ -45,6 +45,14 @@ int list_write(int count) {
     return list[5];
 }
 
+int list_fill(int count) {
+    int[] list = numbers.duplicate();
+    for (int round in count / SIZE) { // ignore: whole_division
+        for (int i in SIZE) list[i] = i;
+    }
+    return list[5];
+}
+
 int list_change(int count) {
     int[] list = numbers.duplicate();
     for (int i in count) list[i % SIZE] += i;
@@ -251,6 +259,14 @@ int filter(int count) {
     int total = 0;
     for (int round in count / SIZE) { // ignore: whole_division
         total += numbers.where(n => n > 500).size();
+    }
+    return total;
+}
+
+int filter_nodes(int count) {
+    int total = 0;
+    for (int round in count / SIZE) { // ignore: whole_division
+        total += enemies.where(one => one.health > 3).size();
     }
     return total;
 }

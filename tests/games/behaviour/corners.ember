@@ -43,6 +43,7 @@ void run() {
     same("an enum with a name of Godot's", Key.B, 1);
     limits();
     copies();
+    destroyed_in_lists();
     counting();
     in_no_scene();
     same("left out constants", left_out(1, last: 5), "1 1 9 (0.0, 1.0, 0.0) 5");
@@ -108,6 +109,33 @@ void copies() {
 
 void free_all(Node[] nodes) {
     for (Node node in nodes) node.free();
+}
+
+void destroyed_in_lists() {
+    Node[] nodes = [];
+    for (int i in 6) {
+        Node node = new Node();
+        node.name = "N" + str(i);
+        nodes.append(node);
+    }
+    nodes[0].free();
+    nodes[3].free();
+    nodes[5].free();
+    string names = "";
+    for (Node node in nodes) names += node.name;
+    same("a loop skips destroyed nodes", names, "N1N2N4");
+    same("LINQ skips destroyed nodes", nodes.where(n => n.name != "N2").size(), 2);
+    same("the list still counts them", nodes.size(), 6);
+    names = "";
+    for (Node node in nodes) {
+        names += node.name;
+        if (node.name == "N1") nodes[2].free();
+    }
+    same("destroyed during the loop", names, "N1N4");
+    free_all(nodes);
+    int rounds = 0;
+    for (Node node in nodes) rounds++;
+    same("all of them destroyed", rounds, 0);
 }
 
 void counting() {
