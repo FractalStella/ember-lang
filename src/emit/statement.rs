@@ -139,8 +139,8 @@ impl Maker<'_, '_> {
             StatementKind::Check(value) => self.check(value),
             StatementKind::Assign { target, operator, value } => self.assign(target, *operator, value),
             StatementKind::Step { target, up } => {
-                let place = self.place(target, runs_something(target));
-                self.store(target, &place, &format!("({place} {} 1)", if *up { "+" } else { "-" }));
+                let place = self.place(target, false);
+                self.change_place(target, &place, if *up { Operator::Add } else { Operator::Subtract }, "1");
             }
             StatementKind::Value(value) => {
                 let code = self.value(value);
@@ -220,7 +220,6 @@ impl Maker<'_, '_> {
             self.push(format!("if not {there}:"));
             self.deeper(|m| m.statement(otherwise));
             if code.text == name {
-                self.safe.insert(name);
                 return;
             }
         }
@@ -266,18 +265,13 @@ impl Maker<'_, '_> {
                 let is_shared = matches!(self.ty(list.id).solid(), Type::List(_) | Type::Dictionary(_));
                 let mut holder = if is_shared { self.value(list) } else { unstable(self.place(list, keeps)) };
                 let ty = self.ty(list.id).clone();
-                let index_code = if is_shared { self.then(&mut holder, &ty, |m| m.fitted(index)) } else { self.fitted(index) };
-                let key = self.notes.fits.get(&index.id).unwrap_or(self.ty(index.id)).clone();
-                let (mut holder, mut index) = if matches!(ty.solid(), Type::List(_)) {
-                    self.guard_index(holder, index_code, list, &key)
-                } else {
-                    (holder, index_code)
-                };
+                let mut index_code = if is_shared { self.then(&mut holder, &ty, |m| m.fitted(index)) } else { self.fitted(index) };
                 if keeps {
-                    index = self.stable(index, key);
+                    let key = self.notes.fits.get(&index.id).unwrap_or(self.ty(index.id)).clone();
+                    index_code = self.stable(index_code, key);
                     holder = if is_shared { self.stable(holder, ty) } else { holder };
                 }
-                format!("{}[{}]", holder.text, index.text)
+                format!("{}[{}]", holder.text, index_code.text)
             }
             _ => self.value(target).text,
         }
@@ -288,37 +282,63 @@ impl Maker<'_, '_> {
         let mut code = code.to_string();
         if let Some(Use::Local(id)) = self.notes.uses.get(&target.inner().id) {
             code = self.limited(*id, &self.notes.locals[id].ty, code);
-            self.safe.remove(place);
         }
+        self.fill(target, place, "=", &code);
+    }
+
+    /// `place += code`, which looks the place up only once.
+    fn change_place(&mut self, target: &Value, place: &str, operator: Operator, code: &str) {
+        if matches!(self.notes.uses.get(&target.inner().id), Some(Use::Local(id)) if self.limits.contains_key(id)) {
+            return self.store(target, place, &format!("({place} {} {code})", operator.text()));
+        }
+        self.fill(target, place, &format!("{}=", operator.text()), code);
+    }
+
+    fn fill(&mut self, target: &Value, place: &str, sign: &str, code: &str) {
         if self.is_later && self.own_field(target).is_some() {
             self.push(format!("{} = true", raw_flag(place.trim_start_matches("self."))));
         }
-        self.push(format!("{place} = {code}"));
+        self.push(format!("{place} {sign} {code}"));
     }
 
     fn assign(&mut self, target: &Value, operator: Option<Operator>, value: &Value) {
         let (_, lines) = self.dry(|m| m.fitted(value));
+        // GDScript has no `%=` for numbers with a fraction.
         let ty = self.ty(target.id).solid();
         let is_whole = ty == Type::Int && *self.ty(value.id) == Type::Int;
-        let is_division = is_whole && matches!(operator, Some(Operator::Divide | Operator::Remainder));
-        let place = self.place(target, !lines.is_empty() || is_division || (operator.is_some() && runs_something(target)));
-        let Some(operator) = operator else {
-            let code = self.fitted(value);
-            return self.store(target, &place, &code.text);
-        };
-        let mut code = self.fitted(value);
-        if is_division {
-            code = self.guard_division(code, value);
+        let has_no_sign = operator == Some(Operator::Remainder) && ty.is_number() && !is_whole;
+        // GDScript works out the value first and then looks up the place, which the value's functions can have changed.
+        let changes_place = operator.is_some() && self.runs_own_code(value);
+        let is_written_twice = has_no_sign || changes_place;
+        let place = self.place(target, !lines.is_empty() || changes_place || (is_written_twice && runs_something(target)));
+        let code = self.fitted(value).text;
+        match operator {
+            None => self.store(target, &place, &code),
+            Some(operator) if is_written_twice => {
+                let result = self.operation(operator, &place, &code, is_whole, true);
+                self.store(target, &place, &result);
+            }
+            Some(operator) => self.change_place(target, &place, operator, &code),
         }
-        let result = self.operation(operator, &place, &code.text, is_whole, ty.is_number());
-        self.store(target, &place, &result);
+    }
+
+    /// Whether a value calls anything but Godot's global functions, which change nothing in the game.
+    fn runs_own_code(&self, value: &Value) -> bool {
+        let mut found = false;
+        walk::value(value, &mut |part| {
+            if let Part::Value(Value { kind: ValueKind::Call { function, .. }, .. }) = part {
+                found |= !matches!(self.notes.uses.get(&function.id), Some(Use::Global(_)));
+            }
+            !found
+        });
+        found
     }
 
     /// Makes code only to see what it needs, and forgets it.
     fn dry<T>(&mut self, make: impl FnOnce(&mut Self) -> T) -> (T, Vec<super::Line>) {
-        let (count, safe, known) = (self.count, self.safe.clone(), self.known.clone());
+        let (count, known) = (self.count, self.known.clone());
         let result = self.apart(make);
-        (self.count, self.safe, self.known) = (count, safe, known);
+        (self.count, self.known) = (count, known);
         result
     }
 
@@ -342,15 +362,11 @@ impl Maker<'_, '_> {
 
     fn in_loop(&mut self, around: Around, make: impl FnOnce(&mut Self)) {
         self.around.push(around);
-        // What was checked before a loop may have changed when it comes round again.
-        let safe = std::mem::take(&mut self.safe);
         self.body_lines(make);
-        self.safe = safe.intersection(&self.safe).cloned().collect();
         self.around.pop();
     }
 
     fn while_loop(&mut self, condition: &Value, body: &Statement) {
-        self.safe.clear();
         let (code, lines) = self.apart(|m| m.value(condition));
         if lines.is_empty() {
             self.push(format!("while {}:", code.text));
@@ -388,9 +404,11 @@ impl Maker<'_, '_> {
         };
         let name = self.local_name(&local);
         let can_be_gone = item.class().is_some_and(|c| self.world.can_be_destroyed(c));
-        let needs_step = can_be_gone || local.is_shared || item != local.ty;
-        let step = if needs_step { self.name("i") } else { name.clone() };
         let item_type = self.type_ref(&item);
+        // In an export the engine passes over what was destroyed, when the loop has a written type.
+        let engine_skips = self.for_export && !item.is_nullable() && item_type != "Variant";
+        let needs_step = (can_be_gone && !engine_skips) || local.is_shared || item != local.ty;
+        let step = if needs_step { self.name("i") } else { name.clone() };
         let written = if needs_step || item_type == "Variant" { String::new() } else { format!(": {item_type}") };
         self.push(format!("for {step}{written} in {}:", code.text));
         self.in_loop(Around::Loop, |m| {
@@ -405,9 +423,6 @@ impl Maker<'_, '_> {
                     value = format!("float({step})");
                 }
                 m.declare(&local, &value);
-                if can_be_gone && !local.is_shared && !local.ty.is_nullable() {
-                    m.safe.insert(name.clone());
-                }
             }
             for second in rest {
                 if let Some(local) = m.notes.locals.get(&second.id).cloned() {

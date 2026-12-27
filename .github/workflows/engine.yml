@@ -1,0 +1,220 @@
+# Builds the engine and its export templates with engine/ember.patch, then plays tests/games in them (tests/games.sh) and
+# times Ember next to GDScript in exported games (tests/speed.sh), with the patch and compiler of main and with the ones here.
+# Only by hand: the first run after a change of the patch takes about an hour.
+name: Engine
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  GODOT_VERSION: "4.8"
+  EM_VERSION: "6.0.12" # the one Godot 4.8 builds with (its web_builds.yml)
+  LLVM_MINGW_URL: https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/llvm-mingw-20261117-ucrt-ubuntu-22.04-x86_64.tar.xz
+  LLVM_MINGW_SHA256: e7a15a49a2ea95e9f3d8a9d0cfabe5052a4b10fb4777cc54de5a8c27b64bb701
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: editor, args: "platform=linuxbsd target=editor use_llvm=yes", file: godot.linuxbsd.editor.x86_64.llvm }
+          - { what: linux, args: "platform=linuxbsd target=template_release use_llvm=yes", file: godot.linuxbsd.template_release.x86_64.llvm }
+          - { what: linux-debug, args: "platform=linuxbsd target=template_debug use_llvm=yes", file: godot.linuxbsd.template_debug.x86_64.llvm }
+          - { what: web, args: "platform=web target=template_release threads=no", file: godot.web.template_release.wasm32.nothreads.zip }
+          - { what: windows, args: "platform=windows target=template_release use_mingw=yes use_llvm=yes d3d12=no", file: godot.windows.template_release.x86_64.llvm.exe }
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: The patch of main
+        run: git show origin/main:engine/ember.patch >"$RUNNER_TEMP/before.patch"
+      - id: name
+        run: |
+          echo "now=$(sha256sum engine/ember.patch | cut -c1-16)" >>"$GITHUB_OUTPUT"
+          echo "before=$(sha256sum "$RUNNER_TEMP/before.patch" | cut -c1-16)" >>"$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: before
+        with:
+          path: built/before
+          key: built-${{ matrix.what }}-before-${{ env.GODOT_VERSION }}-${{ steps.name.outputs.before }}
+      - uses: actions/cache/restore@v4
+        id: now
+        with:
+          path: built/now
+          key: built-${{ matrix.what }}-now-${{ env.GODOT_VERSION }}-${{ steps.name.outputs.now }}
+      - uses: actions/cache/restore@v4
+        if: steps.now.outputs.cache-hit != 'true' || steps.before.outputs.cache-hit != 'true'
+        with:
+          path: ~/.scons-cache
+          key: scons-${{ matrix.what }}-${{ steps.name.outputs.now }}
+          restore-keys: scons-${{ matrix.what }}-
+      - name: Build
+        if: steps.now.outputs.cache-hit != 'true' || steps.before.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq || true
+          sudo apt-get install -y -qq build-essential scons python3-zstandard pkg-config libx11-dev libxcursor-dev \
+            libxinerama-dev libgl1-mesa-dev libglu1-mesa-dev libasound2-dev libpulse-dev libudev-dev libxi-dev libxrandr-dev libwayland-dev
+          case ${{ matrix.what }} in
+            windows)
+              curl -fsSL -o "$RUNNER_TEMP/mingw.tar.xz" "$LLVM_MINGW_URL"
+              echo "$LLVM_MINGW_SHA256  $RUNNER_TEMP/mingw.tar.xz" | sha256sum -c -
+              mkdir "$RUNNER_TEMP/mingw"
+              tar -xJf "$RUNNER_TEMP/mingw.tar.xz" -C "$RUNNER_TEMP/mingw" --strip-components=1
+              export PATH="$RUNNER_TEMP/mingw/bin:$PATH"
+              ;;
+            web)
+              git clone -q --depth 1 --branch "$EM_VERSION" https://github.com/emscripten-core/emsdk "$RUNNER_TEMP/emsdk"
+              "$RUNNER_TEMP/emsdk/emsdk" install "$EM_VERSION"
+              "$RUNNER_TEMP/emsdk/emsdk" activate "$EM_VERSION"
+              source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+              ;;
+          esac
+          git clone -q --depth 1 --branch "$GODOT_VERSION-stable" https://github.com/godotengine/godot "$RUNNER_TEMP/godot"
+          here=$PWD
+          build() { # <before or now> <patch>
+            [ ! -e "built/$1/${{ matrix.file }}" ] || return 0
+            cd "$RUNNER_TEMP/godot"
+            git checkout -q -- .
+            git apply "$2"
+            scons ${{ matrix.args }} debug_symbols=no module_mono_enabled=no cache_path="$HOME/.scons-cache" cache_limit=2 -j4 >"$RUNNER_TEMP/build.txt" 2>&1 ||
+              { grep -aE -A12 "error|Error" "$RUNNER_TEMP/build.txt" | head -150; exit 1; }
+            grep -a "warning:.*gdscript\|gdscript.*warning:" "$RUNNER_TEMP/build.txt" || true
+            cd "$here"
+            mkdir -p "built/$1"
+            cp "$RUNNER_TEMP/godot/bin/${{ matrix.file }}" "built/$1/"
+            strip "built/$1/${{ matrix.file }}" 2>/dev/null || true
+          }
+          # The one here first: a mistake in it shows up sooner.
+          build now "$here/engine/ember.patch"
+          [ ${{ matrix.what }} = editor ] || [ ${{ matrix.what }} = linux-debug ] || build before "$RUNNER_TEMP/before.patch"
+          mkdir -p built/before built/now
+      - uses: actions/cache/save@v4
+        if: steps.now.outputs.cache-hit != 'true'
+        with:
+          path: built/now
+          key: built-${{ matrix.what }}-now-${{ env.GODOT_VERSION }}-${{ steps.name.outputs.now }}
+      - uses: actions/cache/save@v4
+        if: steps.before.outputs.cache-hit != 'true'
+        with:
+          path: built/before
+          key: built-${{ matrix.what }}-before-${{ env.GODOT_VERSION }}-${{ steps.name.outputs.before }}
+      - uses: actions/cache/save@v4
+        if: steps.now.outputs.cache-hit != 'true'
+        with:
+          path: ~/.scons-cache
+          key: scons-${{ matrix.what }}-${{ steps.name.outputs.now }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: built-${{ matrix.what }}
+          path: built/
+          retention-days: 3
+
+  play:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/built
+      - name: Chromium
+        run: |
+          cd "$RUNNER_TEMP"
+          npm install --silent playwright
+          npx playwright install --with-deps chromium >/dev/null
+          echo "NODE_PATH=$RUNNER_TEMP/node_modules" >>"$GITHUB_ENV"
+      - name: Where everything is
+        run: |
+          chmod -R +x "$RUNNER_TEMP/built"
+          at() { ls "$RUNNER_TEMP/built/built-$1/$2/"* | head -1; }
+          {
+            echo "GODOT=$(at editor now)"
+            echo "LINUX_TEMPLATE=$(at linux now)"
+            echo "LINUX_DEBUG_TEMPLATE=$(at linux-debug now)"
+            echo "WEB_TEMPLATE=$(at web now)"
+            echo "WINDOWS_TEMPLATE=$(at windows now)"
+            echo "LINUX_BEFORE=$(at linux before)"
+            echo "WEB_BEFORE=$(at web before)"
+            echo "WINDOWS_BEFORE=$(at windows before)"
+          } | tee -a "$GITHUB_ENV"
+      - name: The compiler, here and on main
+        run: |
+          cargo build -q --release
+          git worktree add -q "$RUNNER_TEMP/main" origin/main
+          cargo build -q --release --manifest-path "$RUNNER_TEMP/main/Cargo.toml"
+          mkdir -p out/windows
+      - name: Games
+        run: tests/games.sh
+      - name: Speed
+        if: always()
+        run: |
+          now() { tests/speed.sh "$@"; }
+          before() {
+            EMBER="$RUNNER_TEMP/main/target/release/ember" LINUX_TEMPLATE=$LINUX_BEFORE WEB_TEMPLATE=$WEB_BEFORE \
+              WINDOWS_TEMPLATE=$WINDOWS_BEFORE tests/speed.sh "$@"
+          }
+          for way in linux web; do
+            for run in 1 2; do
+              now $way >out/$way-now-$run.txt
+              before $way >out/$way-before-$run.txt
+            done
+            { echo "## $way"; python3 tests/speed_table.py before=out/$way-before-1.txt,out/$way-before-2.txt now=out/$way-now-1.txt,out/$way-now-2.txt; } |
+              tee -a "$GITHUB_STEP_SUMMARY" || true
+            grep -h "WRONG\|ERROR" out/$way-*.txt || true
+          done
+          now windows out/windows/now
+          before windows out/windows/before
+          git worktree remove --force "$RUNNER_TEMP/main"
+          faults=$(mktemp -d)
+          cp -r tests/games/faults/. "$faults"
+          target/release/ember build "$faults" >/dev/null || true
+          sed "s|LINUX_DEBUG_TEMPLATE||; s|WINDOWS_TEMPLATE|$WINDOWS_TEMPLATE|" tests/games/export_presets.cfg >"$faults/export_presets.cfg"
+          mkdir -p out/windows/faults
+          "$GODOT" --headless --path "$faults" --import >/dev/null 2>&1 || true
+          "$GODOT" --headless --path "$faults" --export-release Windows "$PWD/out/windows/faults/game.exe" 2>&1 | grep -a ERROR || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-games
+          path: out/windows
+          retention-days: 3
+
+  windows:
+    needs: [build, play]
+    if: always() && needs.build.result != 'failure'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-games
+          path: games
+      - name: Speed
+        run: |
+          mkdir -p out
+          for run in 1 2; do
+            for which in now before; do
+              timeout 300 "games/$which/game.exe" --headless --log-file "$PWD/out/$which-$run.txt" >/dev/null 2>&1 || true
+            done
+          done
+          python tests/speed_table.py before=out/before-1.txt,out/before-2.txt now=out/now-1.txt,out/now-2.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -h "WRONG\|ERROR" out/*.txt || true
+      - name: Mistakes
+        run: |
+          timeout 60 games/faults/game.exe --headless --log-file "$PWD/faults.txt" >/dev/null 2>&1 || true
+          cat faults.txt
+          grep -q "failed: 0" faults.txt

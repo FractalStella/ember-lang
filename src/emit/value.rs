@@ -176,9 +176,7 @@ impl Maker<'_, '_> {
                 let ty = self.ty(target.id).clone();
                 let mut list = self.value(target);
                 let index_code = self.then(&mut list, &ty, |m| m.fitted(index));
-                let key = self.notes.fits.get(&index.id).unwrap_or(self.ty(index.id)).clone();
-                let (list, index) = self.guard_index(list, index_code, target, &key);
-                unstable(format!("{}[{}]", list.text, index.text))
+                unstable(format!("{}[{}]", list.text, index_code.text))
             }
             ValueKind::Prefix { operator, value: inner } => {
                 let code = self.value(inner);
@@ -285,11 +283,8 @@ impl Maker<'_, '_> {
         yes: impl FnOnce(&mut Self) -> Code,
         no: impl FnOnce(&mut Self) -> Code,
     ) -> Code {
-        let safe = self.safe.clone();
         let (yes, yes_lines) = self.apart(yes);
-        self.safe.clone_from(&safe);
         let (no, no_lines) = self.apart(no);
-        self.safe = safe;
         if yes_lines.is_empty() && no_lines.is_empty() {
             return unstable(format!("({} if {condition} else {})", yes.text, no.text));
         }
@@ -308,9 +303,7 @@ impl Maker<'_, '_> {
     fn binary(&mut self, operator: Operator, left: &Value, right: &Value) -> Code {
         if matches!(operator, Operator::And | Operator::Or) {
             let first = self.value(left);
-            let safe = self.safe.clone();
             let (second, lines) = self.apart(|m| m.value(right));
-            self.safe = safe;
             if lines.is_empty() {
                 return unstable(format!("({} {} {})", first.text, operator.text(), second.text));
             }
@@ -322,17 +315,13 @@ impl Maker<'_, '_> {
             return stable(name);
         }
         let codes = self.in_order(&[left, right]);
-        let (a, mut b) = (codes[0].clone(), codes[1].clone());
+        let (a, b) = (codes[0].clone(), codes[1].clone());
         let types = (self.ty(left.id).solid(), self.ty(right.id).solid());
         if matches!(operator, Operator::Equal | Operator::NotEqual) {
             let question = self.equal((&a.text, &types.0), (&b.text, &types.1), operator);
             return Code { text: question, is_stable: a.is_stable && b.is_stable };
         }
         let is_whole = types.0 == Type::Int && types.1 == Type::Int;
-        let mut a = a;
-        if is_whole && matches!(operator, Operator::Divide | Operator::Remainder) {
-            b = self.then(&mut a, &Type::Int, |m| m.guard_division(b, right));
-        }
         let text = self.operation(operator, &a.text, &b.text, is_whole, types.0.is_number());
         Code { text, is_stable: a.is_stable && b.is_stable }
     }
@@ -579,7 +568,7 @@ impl Maker<'_, '_> {
             return self.type_value(&ty);
         }
         let code = self.value(target);
-        self.guard_object(code, target)
+        self.guard_late(code, target)
     }
 
     /// The name of the field whose own `set` or `get` is being made, when that is what the value is.
@@ -662,7 +651,6 @@ impl Maker<'_, '_> {
 
     /// Ends the function when its state was left meanwhile.
     fn after_wait(&mut self) {
-        self.safe.clear();
         if self.watches_state {
             let runtime = self.runtime();
             self.push("if __clock.visit != __here:");
@@ -703,7 +691,6 @@ impl Maker<'_, '_> {
         let before = (
             std::mem::replace(&mut self.leave, leave),
             std::mem::replace(&mut self.around, around),
-            std::mem::take(&mut self.safe),
             self.watches_state,
             std::mem::replace(&mut self.is_later, true),
             (self.line, self.is_quiet),
@@ -716,7 +703,7 @@ impl Maker<'_, '_> {
                 m.close();
             });
         });
-        (self.leave, self.around, self.safe, self.watches_state, self.is_later, (self.line, self.is_quiet), self.indent) = before;
+        (self.leave, self.around, self.watches_state, self.is_later, (self.line, self.is_quiet), self.indent) = before;
         let lines = super::render(&lines);
         format!("(func({}){gives}:\n{lines}{1}{2}{1})", written.join(", "), gdc::LINE, self.number())
     }

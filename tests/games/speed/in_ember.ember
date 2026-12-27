@@ -1,0 +1,291 @@
+class InEmber : Node
+
+// The same as in_gdscript.gd, line by line.
+
+const int SIZE = 1000;
+
+enum Kind { Sword, Bow, Shield }
+
+int[] numbers = [];
+int[][] grid = [];
+PackedFloat32Array packed = PackedFloat32Array();
+string text = "";
+Dictionary<int, int> prices = {};
+EnemyEmber[] enemies = [];
+ItemEmber[] items = [];
+EnemyEmber enemy = new EnemyEmber();
+ItemEmber item = new ItemEmber();
+int field = 0;
+
+void ready() {
+    add_child(enemy);
+    for (int i in SIZE) {
+        numbers.append(i * 7 % SIZE + 1);
+        grid.append([i, i + 1]);
+        packed.append(i * 0.5);
+        text += "abcdefg"[i % 7];
+        prices[i] = i * 3;
+        EnemyEmber one = new EnemyEmber();
+        one.position = Vector2(i, i * 2);
+        add_child(one);
+        enemies.append(one);
+        items.append(new ItemEmber());
+    }
+}
+
+int list_read(int count) {
+    int total = 0;
+    for (int i in count) total += numbers[i % SIZE];
+    return total;
+}
+
+int list_write(int count) {
+    int[] list = numbers.duplicate();
+    for (int i in count) list[i % SIZE] = i;
+    return list[5];
+}
+
+int list_fill(int count) {
+    int[] list = numbers.duplicate();
+    for (int round in count / SIZE) { // ignore: whole_division
+        for (int i in SIZE) list[i] = i;
+    }
+    return list[5];
+}
+
+int list_change(int count) {
+    int[] list = numbers.duplicate();
+    for (int i in count) list[i % SIZE] += i;
+    return list[5];
+}
+
+int list_of_lists(int count) {
+    int total = 0;
+    for (int i in count) total += grid[i % SIZE][1];
+    return total;
+}
+
+float packed_read(int count) {
+    float total = 0.0;
+    for (int i in count) total += packed[i % SIZE];
+    return total;
+}
+
+int text_read(int count) {
+    int total = 0;
+    for (int i in count) {
+        if (text[i % SIZE] == "c") total += 1;
+    }
+    return total;
+}
+
+int dictionary_read(int count) {
+    int total = 0;
+    for (int i in count) total += prices[i % SIZE];
+    return total;
+}
+
+int dictionary_write(int count) {
+    Dictionary<int, int> found = {};
+    for (int i in count) found[i % SIZE] = i;
+    return found.size();
+}
+
+int object_call(int count) {
+    enemy.health = 100;
+    int total = 0;
+    for (int i in count) total += enemy.hit(1);
+    return total;
+}
+
+int object_read(int count) {
+    enemy.health = 100;
+    int total = 0;
+    for (int i in count) total += enemy.health;
+    return total;
+}
+
+int object_write(int count) {
+    for (int i in count) enemy.health = i;
+    return enemy.health;
+}
+
+int object_change(int count) {
+    enemy.health = 0;
+    for (int i in count) enemy.health += i;
+    return enemy.health;
+}
+
+int object_in_list(int count) {
+    int total = 0;
+    for (int i in count) {
+        EnemyEmber one = enemies[i % SIZE];
+        one.health = i;
+        total += one.hit(1);
+    }
+    return total;
+}
+
+int counted_call(int count) {
+    int total = 0;
+    for (int i in count) total += item.cost(i);
+    return total;
+}
+
+int godot_call(int count) {
+    int total = 0;
+    for (int i in count) total += enemy.get_child_count();
+    return total;
+}
+
+float godot_read(int count) {
+    float total = 0.0;
+    for (int i in count) total += enemy.position.x;
+    return total;
+}
+
+int whole_division(int count) {
+    int total = 0;
+    int by = 7;
+    for (int i in count) total += i / by; // ignore: whole_division
+    return total;
+}
+
+int remainder(int count) {
+    int total = 0;
+    int by = 7;
+    for (int i in count) total += i % by;
+    return total;
+}
+
+Vector2i vector_division(int count) {
+    Vector2i total = Vector2i.ZERO;
+    int by = 3;
+    for (int i in count) total += Vector2i(i, 90) / by;
+    return total;
+}
+
+int own_field(int count) {
+    field = 0;
+    for (int i in count) field += i;
+    return field;
+}
+
+int one_more(int number) => number + 1;
+
+int own_call(int count) {
+    int total = 0;
+    for (int i in count) total = one_more(total);
+    return total;
+}
+
+float plain_numbers(int count) {
+    float total = 0.0;
+    for (int i in count) total = total * 0.5 + i * 2.0 - 1.0;
+    return total;
+}
+
+Vector2 plain_vectors(int count) {
+    Vector2 place = Vector2.ZERO;
+    Vector2 step = Vector2(0.1, 0.2);
+    for (int i in count) place += step * 0.5;
+    return place;
+}
+
+int while_loop(int count) {
+    int i = 0;
+    while (i < count) i++;
+    return i;
+}
+
+int each_number(int count) {
+    int total = 0;
+    for (int round in count / SIZE) { // ignore: whole_division
+        for (int number in numbers) total += number;
+    }
+    return total;
+}
+
+int each_node(int count) {
+    int total = 0;
+    for (int round in count / SIZE) { // ignore: whole_division
+        for (EnemyEmber one in enemies) total += one.health;
+    }
+    return total;
+}
+
+int each_counted(int count) {
+    int total = 0;
+    for (int round in count / SIZE) { // ignore: whole_division
+        for (ItemEmber one in items) total += one.price;
+    }
+    return total;
+}
+
+int choices(int count) {
+    int total = 0;
+    for (int i in count) {
+        if (i > 500 and i < 9000 or i == 3) {
+            total += 1;
+        } else if (not (i > 20000)) {
+            total += 2;
+        }
+        total += i > 100 ? 1 : 2;
+    }
+    return total;
+}
+
+int one_of_three(int count) {
+    int total = 0;
+    Kind kind = Kind.Bow;
+    for (int i in count) {
+        switch (kind) {
+            Kind.Sword => total += 1;
+            Kind.Bow => total += 2;
+            Kind.Shield => total += 3;
+        }
+    }
+    return total;
+}
+
+int small_function(int count) {
+    int total = 0;
+    Func<int, int> twice = n => n * 2;
+    for (int i in count) total += twice(i);
+    return total;
+}
+
+int filter(int count) {
+    int total = 0;
+    for (int round in count / SIZE) { // ignore: whole_division
+        total += numbers.where(n => n > 500).size();
+    }
+    return total;
+}
+
+int filter_nodes(int count) {
+    int total = 0;
+    for (int round in count / SIZE) { // ignore: whole_division
+        total += enemies.where(one => one.health > 3).size();
+    }
+    return total;
+}
+
+int sort(int count) {
+    int[] list = numbers.duplicate();
+    list.sort_custom((a, b) => a < b);
+    return list[count % 7];
+}
+
+float all_of_them(int count) {
+    float total = 0.0;
+    for (int i in count) {
+        EnemyEmber one = enemies[i % SIZE];
+        one.health = 100;
+        one.hit(numbers[i % SIZE]); // ignore: ignored_result
+        int share = one.health / (i % 5 + 1); // ignore: whole_division
+        total += share * one.speed;
+        if (one.position.distance_to(enemy.position) < 100.0) total += prices[i % 10];
+    }
+    return total;
+}

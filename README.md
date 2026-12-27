@@ -31,6 +31,7 @@ cargo run -- build <game folder>   # the same, then compiles the scripts
 cargo run -- editor                # answers a code editor, over the language server protocol
 cargo test                         # every error and warning in the spec, half-written code, what the editor gets
 tests/games.sh                     # plays the test games in Godot, exported and in a browser, and steps through one
+tests/speed.sh linux                 # times the same scripts in Ember and in GDScript, in an exported game
 ```
 
 It has no dependencies. A game needs an engine and export templates built with [engine/ember.patch](engine/ember.patch).

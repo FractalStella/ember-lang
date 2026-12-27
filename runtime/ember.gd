@@ -410,8 +410,19 @@ static func text(value: Variant, format: String) -> String:
 # LINQ. Each gives a new list and leaves the old one alone.
 
 
+# A copy without what was destroyed. Mostly nothing was, and looking first is much faster than a filter.
 static func living(list: Array) -> Array:
-	return list.filter(func(item: Variant) -> bool: return typeof(item) != TYPE_OBJECT or is_instance_valid(item))
+	return list.duplicate() if all_living(list) else list.filter(is_living)
+
+
+static func all_living(list: Array) -> bool:
+	if list.is_typed():
+		return list.get_typed_builtin() != TYPE_OBJECT or list.all(is_instance_valid)
+	return list.all(is_living)
+
+
+static func is_living(item: Variant) -> bool:
+	return typeof(item) != TYPE_OBJECT or is_instance_valid(item)
 
 
 static func where(list: Array, test: Callable) -> Array:

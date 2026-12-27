@@ -323,7 +323,6 @@ impl<'p> Maker<'_, 'p> {
     fn accessor(&mut self, function: String, leave: Leave, make: impl FnOnce(&mut Self)) {
         self.function = function;
         self.leave = leave;
-        self.safe.clear();
         self.watches_state = false;
         self.body_lines(|m| {
             make(m);
@@ -355,7 +354,6 @@ impl<'p> Maker<'_, 'p> {
         });
         self.indent = indent;
         self.leave = Leave::Nothing;
-        self.safe.clear();
         if lines.is_empty() {
             return Some(code);
         }
@@ -585,7 +583,6 @@ impl<'p> Maker<'_, 'p> {
 
     pub(super) fn function_body(&mut self, gives: &Type, boxes: Vec<String>, waits: bool, make: impl FnOnce(&mut Self)) {
         self.leave = if *gives == Type::Void { Leave::Nothing } else { Leave::Value(gives.clone()) };
-        self.safe.clear();
         self.body_lines(|m| {
             m.quietly(|m| {
                 boxes.into_iter().for_each(|b| m.push(b));

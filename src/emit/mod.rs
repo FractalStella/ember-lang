@@ -98,8 +98,6 @@ struct Maker<'c, 'p> {
     function: String,
     /// Values worked out before, for the rest of a `a?.b.c`.
     known: HashMap<Id, Code>,
-    /// In an exported game: objects that were just checked.
-    safe: HashSet<String>,
     /// The little classes that hold shared variables, by the type in them.
     boxes: BTreeMap<String, String>,
     /// Scripts without a name of their own, and the constants for them.
@@ -346,7 +344,6 @@ impl<'c, 'p> Maker<'c, 'p> {
             is_static: false,
             function: String::new(),
             known: HashMap::new(),
-            safe: HashSet::new(),
             boxes: BTreeMap::new(),
             files: BTreeMap::new(),
             limits: HashMap::new(),
@@ -393,10 +390,7 @@ impl<'c, 'p> Maker<'c, 'p> {
     /// Runs `make` one level deeper.
     fn deeper<T>(&mut self, make: impl FnOnce(&mut Self) -> T) -> T {
         self.indent += 1;
-        // What is checked in a branch isn't checked after it.
-        let safe = self.safe.clone();
         let result = make(self);
-        self.safe = safe.intersection(&self.safe).cloned().collect();
         self.indent -= 1;
         result
     }
