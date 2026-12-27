@@ -44,6 +44,7 @@ void run() {
     limits();
     copies();
     destroyed_in_lists();
+    place_before_value();
     counting();
     in_no_scene();
     same("left out constants", left_out(1, last: 5), "1 1 9 (0.0, 1.0, 0.0) 5");
@@ -136,6 +137,20 @@ void destroyed_in_lists() {
     int rounds = 0;
     for (Node node in nodes) rounds++;
     same("all of them destroyed", rounds, 0);
+}
+
+int turns = 0;
+
+int next_turn() {
+    turns++;
+    return 10;
+}
+
+void place_before_value() {
+    int[] numbers = [0, 0];
+    turns = 0;
+    numbers[turns] += next_turn();
+    same("+= finds its place before the value runs", numbers, [10, 0]);
 }
 
 void counting() {

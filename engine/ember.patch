@@ -366,7 +366,7 @@ index 70d3506..674637d 100644
  	}
  	return "";
 diff --git a/modules/gdscript/gdscript_vm.cpp b/modules/gdscript/gdscript_vm.cpp
-index d765ef5..bf4b696 100644
+index d765ef5..1c9ff5e 100644
 --- a/modules/gdscript/gdscript_vm.cpp
 +++ b/modules/gdscript/gdscript_vm.cpp
 @@ -217,11 +217,18 @@ void (*type_init_function_table[])(Variant *) = {
@@ -396,7 +396,7 @@ index d765ef5..bf4b696 100644
  		&&OPCODE_STORE_GLOBAL, \
  		&&OPCODE_STORE_NAMED_GLOBAL, \
  		&&OPCODE_TYPE_ADJUST_BOOL, \
-@@ -462,6 +470,126 @@ void (*type_init_function_table[])(Variant *) = {
+@@ -462,6 +470,147 @@ void (*type_init_function_table[])(Variant *) = {
  #define METHOD_CALL_ON_NULL_VALUE_ERROR(method_pointer) "Cannot call method '" + (method_pointer)->get_name() + "' on a null value."
  #define METHOD_CALL_ON_FREED_INSTANCE_ERROR(method_pointer) "Cannot call method '" + (method_pointer)->get_name() + "' on a previously freed instance."
  
@@ -447,17 +447,18 @@ index d765ef5..bf4b696 100644
 +			return v.x == 0 || v.y == 0 || v.z == 0 || v.w == 0;
 +		}
 +		default:
-+			return false;
++			// An int that was never filled is read as 0.
++			return p_divisor->get_type() == Variant::NIL;
 +	}
 +}
 +
 +static _NO_INLINE_ String _get_ember_operator_mistake(Variant::Operator p_operator, bool p_is_zero) {
-+	return p_is_zero ? String("A number was divided by 0.") : vformat("These two values can't be used with '%s'.", Variant::get_operator_name(p_operator));
++	return p_is_zero ? String("A number was divided by 0.") : vformat("Can't use '%s' on these two values.", Variant::get_operator_name(p_operator));
 +}
 +
 +static _NO_INLINE_ String _get_ember_object_mistake(const Variant *p_base, const String &p_name) {
 +	const bool was_there = p_base->get_type() == Variant::OBJECT && VariantInternal::get_object_id(p_base).is_valid();
-+	return vformat(was_there ? "'%s' was used on an object that was destroyed." : "'%s' was used on something that isn't there.", p_name);
++	return vformat(was_there ? "Can't use '%s': the object was destroyed." : "Can't use '%s': there is no object.", p_name);
 +}
 +
 +// Why reading or changing `base.name` failed.
@@ -465,29 +466,49 @@ index d765ef5..bf4b696 100644
 +	if (p_base->get_type() == Variant::NIL || (p_base->get_type() == Variant::OBJECT && !_is_ember_object_there(p_base))) {
 +		return _get_ember_object_mistake(p_base, p_name);
 +	}
-+	return vformat("'%s' can't be used that way on a value of type %s.", p_name, Variant::get_type_name(p_base->get_type()));
++	return vformat("Can't use '%s' that way on a value of type %s.", p_name, Variant::get_type_name(p_base->get_type()));
 +}
 +
 +// Why reading or changing `base[key]` failed.
-+static _NO_INLINE_ String _get_ember_key_mistake(const Variant *p_base, const Variant *p_key) {
-+	const String key = p_key->operator String();
-+	if (p_base->is_read_only()) {
-+		return vformat("A value that can't change was changed at %s.", key);
++static _NO_INLINE_ String _get_ember_key_mistake(const Variant *p_base, const Variant *p_key, bool p_is_change) {
++	const String key = p_key->is_string() ? "'" + p_key->operator String() + "'" : p_key->operator String();
++	if (p_is_change && p_base->is_read_only()) {
++		return vformat("Can't change %s: the list or dictionary is constant.", key);
 +	}
-+	if (p_base->get_type() == Variant::DICTIONARY) {
-+		return vformat("The dictionary doesn't have the key %s.", key);
++	switch (p_base->get_type()) {
++		case Variant::NIL:
++		case Variant::OBJECT:
++			return _get_ember_name_mistake(p_base, p_key->operator String());
++		case Variant::DICTIONARY:
++			return vformat("There is no key %s in the dictionary.", key);
++		case Variant::ARRAY:
++			return vformat("There is no item at index %s in a list of size %d.", key, VariantInternal::get_array(p_base)->size());
++		case Variant::STRING:
++			return vformat("There is no letter at index %s in a text of size %d.", key, p_base->get_indexed_size());
++		default:
++			break;
 +	}
-+	if (p_base->get_type() == Variant::ARRAY) {
-+		return vformat("There is no place %s in a list of size %d.", key, VariantInternal::get_array(p_base)->size());
++	if (p_base->is_array()) {
++		return vformat("There is no item at index %s in a list of size %d.", key, p_base->get_indexed_size());
 +	}
-+	if (p_base->is_array() || p_base->get_type() == Variant::STRING) {
-+		return vformat("There is no place %s in a %s of size %d.", key, p_base->is_array() ? "list" : "text", p_base->get_indexed_size());
++	return vformat("Can't use [%s] on a value of type %s.", key, Variant::get_type_name(p_base->get_type()));
++}
++
++// Why a value can't go into a variable or out of a function.
++static _NO_INLINE_ String _get_ember_type_mistake(const Variant *p_value, const String &p_wanted) {
++	const bool is_object = p_value->get_type() == Variant::OBJECT;
++	if (is_object && VariantInternal::get_object_id(p_value).is_valid() && !_is_ember_object_there(p_value)) {
++		return String("Can't use an object that was destroyed.");
 +	}
-+	return _get_ember_name_mistake(p_base, key);
++	String given = "null";
++	if (p_value->get_type() != Variant::NIL && !(is_object && *VariantInternal::get_object(p_value) == nullptr)) {
++		given = is_object ? p_value->operator Object *()->get_class() : Variant::get_type_name(p_value->get_type());
++	}
++	return vformat("Can't use %s as %s.", given, p_wanted);
 +}
 +
 +static _NO_INLINE_ String _get_ember_call_mistake(const Variant *p_base, const String &p_name) {
-+	return p_base->get_type() == Variant::NIL ? _get_ember_object_mistake(p_base, p_name) : vformat("'%s' can't be called like this.", p_name);
++	return p_base->get_type() == Variant::NIL ? _get_ember_object_mistake(p_base, p_name) : vformat("Can't call '%s' like this.", p_name);
 +}
 +
 +_NO_INLINE_ Variant GDScriptFunction::_stop_ember(int p_ip, int p_line, const String &p_mistake) const {
@@ -523,7 +544,7 @@ index d765ef5..bf4b696 100644
  Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_args, int p_argcount, Callable::CallError &r_err, CallState *p_state) {
  	GodotProfileZoneScript(this, source, name, name, _initial_line);
  
-@@ -502,6 +630,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -502,6 +651,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  	GDScript *script;
  	int ip = 0;
  	int line = _initial_line;
@@ -533,7 +554,7 @@ index d765ef5..bf4b696 100644
  
  	if (p_state) {
  		// Use existing (supplied) state (awaited).
-@@ -509,6 +640,8 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -509,6 +661,8 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  		instruction_args = (Variant **)&p_state->stack.ptr()[sizeof(Variant) * p_state->stack_size]; // `ptr()` to avoid bounds check.
  		line = p_state->line;
  		ip = p_state->ip;
@@ -542,7 +563,7 @@ index d765ef5..bf4b696 100644
  		alloca_size = p_state->stack.size();
  		script = p_state->script;
  		p_instance = p_state->instance;
-@@ -744,6 +877,14 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -744,6 +898,14 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				}
  #endif
  
@@ -557,7 +578,7 @@ index d765ef5..bf4b696 100644
  				// Check if this is the first run. If so, store the current signature for the optimized path.
  				if (unlikely(op_signature == 0)) {
  					static Mutex initializer_mutex;
-@@ -758,6 +899,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -758,6 +920,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  						err_text = "Invalid operands '" + Variant::get_type_name(a->get_type()) + "' and '" + Variant::get_type_name(b->get_type()) + "' in operator '" + Variant::get_operator_name(op) + "'.";
  #endif
  						initializer_mutex.unlock();
@@ -565,7 +586,7 @@ index d765ef5..bf4b696 100644
  						OPCODE_BREAK;
  					} else {
  						Variant::Type ret_type = Variant::get_operator_return_type(op, a_type, b_type);
-@@ -788,7 +930,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -788,7 +951,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  					Variant ret;
  					Variant::evaluate(op, *a, *b, ret, valid);
  #else
@@ -575,7 +596,7 @@ index d765ef5..bf4b696 100644
  #endif
  #ifdef DEBUG_ENABLED
  					if (!valid) {
-@@ -825,6 +969,20 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -825,6 +990,20 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  			}
  			DISPATCH_OPCODE;
  
@@ -596,59 +617,59 @@ index d765ef5..bf4b696 100644
  			OPCODE(OPCODE_TYPE_TEST_BUILTIN) {
  				CHECK_SPACE(4);
  
-@@ -965,6 +1123,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -965,6 +1144,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				dst->set(*index, *value, &valid, &err_code);
  #else
  				dst->set(*index, *value, &valid);
-+				EMBER_CHECK(valid, _get_ember_key_mistake(dst, index));
++				EMBER_CHECK(valid, _get_ember_key_mistake(dst, index, true));
  #endif
  #ifdef DEBUG_ENABLED
  				if (!valid) {
-@@ -1011,6 +1170,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1011,6 +1191,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  
  				bool valid;
  				setter(dst, index, value, &valid);
-+				EMBER_CHECK(valid, _get_ember_key_mistake(dst, index));
++				EMBER_CHECK(valid, _get_ember_key_mistake(dst, index, true));
  
  #ifdef DEBUG_ENABLED
  				if (!valid) {
-@@ -1047,6 +1207,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1047,6 +1228,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  
  				bool oob;
  				setter(dst, int_index, value, &oob);
-+				EMBER_CHECK(!oob, _get_ember_key_mistake(dst, index));
++				EMBER_CHECK(!oob, _get_ember_key_mistake(dst, index, true));
  
  #ifdef DEBUG_ENABLED
  				if (oob) {
-@@ -1081,8 +1242,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1081,8 +1263,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				Variant::VariantGetError err_code;
  				Variant ret = src->get(*index, &valid, &err_code);
  #else
 -				*dst = src->get(*index, &valid);
 -
 +				Variant ret = src->get(*index, &valid);
-+				EMBER_CHECK(valid, _get_ember_key_mistake(src, index));
++				EMBER_CHECK(valid, _get_ember_key_mistake(src, index, false));
 +				*dst = std::move(ret);
  #endif
  #ifdef DEBUG_ENABLED
  				if (!valid) {
-@@ -1122,6 +1284,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1122,6 +1305,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				getter(src, key, &ret, &valid);
  #else
  				getter(src, key, dst, &valid);
-+				EMBER_CHECK(valid, _get_ember_key_mistake(src, key));
++				EMBER_CHECK(valid, _get_ember_key_mistake(src, key, false));
  #endif
  #ifdef DEBUG_ENABLED
  				if (!valid) {
-@@ -1155,6 +1318,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1155,6 +1339,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  
  				bool oob;
  				getter(src, int_index, dst, &oob);
-+				EMBER_CHECK(!oob, _get_ember_key_mistake(src, index));
++				EMBER_CHECK(!oob, _get_ember_key_mistake(src, index, false));
  
  #ifdef DEBUG_ENABLED
  				if (oob) {
-@@ -1185,6 +1349,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1185,6 +1370,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  
  				bool valid;
  				dst->set_named(*index, *value, valid);
@@ -656,7 +677,7 @@ index d765ef5..bf4b696 100644
  
  #ifdef DEBUG_ENABLED
  				if (!valid) {
-@@ -1241,7 +1406,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1241,7 +1427,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				Variant ret = src->get_named(*index, valid);
  
  #else
@@ -667,7 +688,47 @@ index d765ef5..bf4b696 100644
  #endif
  #ifdef DEBUG_ENABLED
  				if (!valid) {
-@@ -1909,6 +2076,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1419,6 +1607,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 				GD_ERR_BREAK(var_type < 0 || var_type >= Variant::VARIANT_MAX);
+ 
+ 				if (src->get_type() != var_type) {
++					EMBER_CHECK(Variant::can_convert_strict(src->get_type(), var_type), _get_ember_type_mistake(src, Variant::get_type_name(var_type)));
+ #ifdef DEBUG_ENABLED
+ 					if (Variant::can_convert_strict(src->get_type(), var_type)) {
+ #endif // DEBUG_ENABLED
+@@ -1455,6 +1644,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 					err_text = vformat(R"(Trying to assign a value of type "%s" to a variable of type "Array[%s]".)",
+ 							_get_var_type(src), _get_element_type(builtin_type, native_type, *script_type));
+ #endif // DEBUG_ENABLED
++					EMBER_CHECK(false, _get_ember_type_mistake(src, "a list of this type"));
+ 					OPCODE_BREAK;
+ 				}
+ 
+@@ -1465,6 +1655,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 					err_text = vformat(R"(Trying to assign an array of type "%s" to a variable of type "Array[%s]".)",
+ 							_get_var_type(src), _get_element_type(builtin_type, native_type, *script_type));
+ #endif // DEBUG_ENABLED
++					EMBER_CHECK(false, _get_ember_type_mistake(src, "a list of this type"));
+ 					OPCODE_BREAK;
+ 				}
+ 
+@@ -1497,6 +1688,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 							_get_var_type(src), _get_element_type(key_builtin_type, key_native_type, *key_script_type),
+ 							_get_element_type(value_builtin_type, value_native_type, *value_script_type));
+ #endif // DEBUG_ENABLED
++					EMBER_CHECK(false, _get_ember_type_mistake(src, "a dictionary of this type"));
+ 					OPCODE_BREAK;
+ 				}
+ 
+@@ -1509,6 +1701,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 							_get_var_type(src), _get_element_type(key_builtin_type, key_native_type, *key_script_type),
+ 							_get_element_type(value_builtin_type, value_native_type, *value_script_type));
+ #endif // DEBUG_ENABLED
++					EMBER_CHECK(false, _get_ember_type_mistake(src, "a dictionary of this type"));
+ 					OPCODE_BREAK;
+ 				}
+ 
+@@ -1909,6 +2102,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  
  				GET_INSTRUCTION_ARG(base, argc);
  				Variant **argptrs = instruction_args;
@@ -675,7 +736,7 @@ index d765ef5..bf4b696 100644
  
  #ifdef DEBUG_ENABLED
  				uint64_t call_time = 0;
-@@ -1961,6 +2129,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -1961,6 +2155,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				} else {
  					base->callp(*methodname, (const Variant **)argptrs, argc, temp_ret, err);
  				}
@@ -683,7 +744,7 @@ index d765ef5..bf4b696 100644
  #ifdef DEBUG_ENABLED
  
  				if (GDScriptLanguage::get_singleton()->profiling) {
-@@ -2047,6 +2216,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2047,6 +2242,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  					OPCODE_BREAK;
  				}
  #else
@@ -691,7 +752,7 @@ index d765ef5..bf4b696 100644
  				Object *base_obj = base->operator Object *();
  #endif
  				Variant **argptrs = instruction_args;
-@@ -2067,6 +2237,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2067,6 +2263,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				} else {
  					temp_ret = method->call(base_obj, (const Variant **)argptrs, argc, err);
  				}
@@ -699,7 +760,7 @@ index d765ef5..bf4b696 100644
  
  #ifdef DEBUG_ENABLED
  
-@@ -2292,6 +2463,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2292,6 +2489,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  					OPCODE_BREAK;
  				}
  #else
@@ -707,7 +768,7 @@ index d765ef5..bf4b696 100644
  				Object *base_obj = *VariantInternal::get_object(base);
  #endif
  
-@@ -2345,6 +2517,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2345,6 +2543,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  					OPCODE_BREAK;
  				}
  #else
@@ -715,7 +776,112 @@ index d765ef5..bf4b696 100644
  				Object *base_obj = *VariantInternal::get_object(base);
  #endif
  				Variant **argptrs = instruction_args;
-@@ -3791,6 +3964,14 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2827,6 +3026,8 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 								_get_var_type(r), Variant::get_type_name(ret_type));
+ #endif // DEBUG_ENABLED
+ 
++						EMBER_CHECK(false, _get_ember_type_mistake(r, Variant::get_type_name(ret_type)));
++
+ 						// Construct a base type anyway so type constraints are met.
+ 						Callable::CallError ce;
+ 						Variant::construct(ret_type, retvalue, nullptr, 0, ce);
+@@ -2856,6 +3057,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 					err_text = vformat(R"(Trying to return a value of type "%s" from a function whose return type is "Array[%s]".)",
+ 							_get_var_type(r), Variant::get_type_name(builtin_type));
+ #endif // DEBUG_ENABLED
++					EMBER_CHECK(false, _get_ember_type_mistake(r, "a list of this type"));
+ 					OPCODE_BREAK;
+ 				}
+ 
+@@ -2866,6 +3068,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 					err_text = vformat(R"(Trying to return a value of type "%s" from a function whose return type is "Array[%s]".)",
+ 							_get_var_type(r), _get_element_type(builtin_type, native_type, *script_type));
+ #endif // DEBUG_ENABLED
++					EMBER_CHECK(false, _get_ember_type_mistake(r, "a list of this type"));
+ 					OPCODE_BREAK;
+ 				}
+ 
+@@ -2899,6 +3102,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 							_get_var_type(r), _get_element_type(key_builtin_type, key_native_type, *key_script_type),
+ 							_get_element_type(value_builtin_type, value_native_type, *value_script_type));
+ #endif // DEBUG_ENABLED
++					EMBER_CHECK(false, _get_ember_type_mistake(r, "a dictionary of this type"));
+ 					OPCODE_BREAK;
+ 				}
+ 
+@@ -2911,6 +3115,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 							_get_var_type(r), _get_element_type(key_builtin_type, key_native_type, *key_script_type),
+ 							_get_element_type(value_builtin_type, value_native_type, *value_script_type));
+ #endif // DEBUG_ENABLED
++					EMBER_CHECK(false, _get_ember_type_mistake(r, "a dictionary of this type"));
+ 					OPCODE_BREAK;
+ 				}
+ 
+@@ -2935,6 +3140,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 					err_text = vformat(R"(Trying to return a value of type "%s" from a function whose return type is "%s".)",
+ 							_get_var_type(r), nc->get_name());
+ #endif // DEBUG_ENABLED
++					EMBER_CHECK(false, _get_ember_type_mistake(r, nc->get_name()));
+ 					OPCODE_BREAK;
+ 				}
+ 
+@@ -2947,6 +3153,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 					OPCODE_BREAK;
+ 				}
+ #else
++				EMBER_CHECK(r->is_null() || _is_ember_object_there(r), _get_ember_type_mistake(r, nc->get_name()));
+ 				Object *ret_obj = r->operator Object *();
+ #endif // DEBUG_ENABLED
+ 				if (ret_obj && !ret_obj->is_class(nc->get_name())) {
+@@ -2954,6 +3161,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 					err_text = vformat(R"(Trying to return a value of type "%s" from a function whose return type is "%s".)",
+ 							_get_var_type(r), nc->get_name());
+ #endif // DEBUG_ENABLED
++					EMBER_CHECK(false, _get_ember_type_mistake(r, nc->get_name()));
+ 					OPCODE_BREAK;
+ 				}
+ 				retvalue = *r;
+@@ -2977,6 +3185,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 					err_text = vformat(R"(Trying to return a value of type "%s" from a function whose return type is "%s".)",
+ 							_get_var_type(r), GDScript::debug_get_script_name(Ref<Script>(base_type)));
+ #endif // DEBUG_ENABLED
++					EMBER_CHECK(false, _get_ember_type_mistake(r, "an object of this class"));
+ 					OPCODE_BREAK;
+ 				}
+ 
+@@ -2989,6 +3198,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 					OPCODE_BREAK;
+ 				}
+ #else
++				EMBER_CHECK(r->is_null() || _is_ember_object_there(r), _get_ember_type_mistake(r, "an object of this class"));
+ 				Object *ret_obj = r->operator Object *();
+ #endif // DEBUG_ENABLED
+ 
+@@ -2999,6 +3209,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 						err_text = vformat(R"(Trying to return a value of type "%s" from a function whose return type is "%s".)",
+ 								_get_var_type(r), GDScript::debug_get_script_name(Ref<GDScript>(base_type)));
+ #endif // DEBUG_ENABLED
++						EMBER_CHECK(false, _get_ember_type_mistake(r, "an object of this class"));
+ 						OPCODE_BREAK;
+ 					}
+ 
+@@ -3018,6 +3229,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 						err_text = vformat(R"(Trying to return a value of type "%s" from a function whose return type is "%s".)",
+ 								_get_var_type(r), GDScript::debug_get_script_name(Ref<GDScript>(base_type)));
+ #endif // DEBUG_ENABLED
++						EMBER_CHECK(false, _get_ember_type_mistake(r, "an object of this class"));
+ 						OPCODE_BREAK;
+ 					}
+ 				}
+@@ -3039,6 +3251,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 
+ 				bool valid;
+ 				if (!container->iter_init(*counter, valid)) {
++					EMBER_CHECK(valid, _get_ember_type_mistake(container, "a list"));
+ #ifdef DEBUG_ENABLED
+ 					if (!valid) {
+ 						err_text = "Unable to iterate on object of type '" + Variant::get_type_name(container->get_type()) + "'.";
+@@ -3791,6 +4004,14 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  			}
  			DISPATCH_OPCODE;
  
@@ -730,7 +896,7 @@ index d765ef5..bf4b696 100644
  			OPCODE(OPCODE_STORE_GLOBAL) {
  				CHECK_SPACE(3);
  				int global_idx = _code_ptr[ip + 2];
-@@ -3912,14 +4093,23 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -3912,14 +4133,23 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  			OPCODE(OPCODE_LINE) {
  				CHECK_SPACE(2);
  
@@ -756,7 +922,7 @@ index d765ef5..bf4b696 100644
  						if (EngineDebugger::get_script_debugger()->get_depth() <= 0) {
  							EngineDebugger::get_script_debugger()->set_lines_left(EngineDebugger::get_script_debugger()->get_lines_left() - 1);
  						}
-@@ -3928,7 +4118,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -3928,7 +4158,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  						}
  					}
  

@@ -80,6 +80,10 @@ fi
 for game in behaviour mixture faults; do
     for way in $ways; do $way $game >"$out/$way-$game.txt" & done
 done
+faulty "print(SIZES[at]);" "There is no item at index 7 in a list of size 2."
+faulty "int sure = maybe;" "Can't use null as int."
+faulty "int[] sure_list = maybe_list;" "Can't use null as a list of this type."
+faulty "return maybe; // was null meanwhile" "Can't use null as int."
 [ -z "${GODOT_MONO:-}" ] || csharp >"$out/csharp.txt" &
 wait
 for way in $ways; do
@@ -93,12 +97,12 @@ faulty() { # <the code with the mistake> <what the log says about it>
         [ ! -f "$out/$way-faults.txt" ] || expect $way-faults "$2" "(res://main.ember:$line)"
     done
 }
-faulty "int result = car.drive(5);" "'drive' was used on an object that was destroyed."
-faulty "int heat = car.heat;" "'heat' was used on an object that was destroyed."
-faulty "int count = car.get_child_count();" "'get_child_count' was used on an object that was destroyed."
+faulty "int result = car.drive(5);" "Can't use 'drive': the object was destroyed."
+faulty "int heat = car.heat;" "Can't use 'heat': the object was destroyed."
+faulty "int count = car.get_child_count();" "Can't use 'get_child_count': the object was destroyed."
 faulty "int result = 5 / zero;" "A number was divided by 0."
-faulty "int result = numbers[7];" "There is no place 7 in a list of size 2."
-faulty "numbers[-3] += 3;" "There is no place -3 in a list of size 2."
-faulty "int result = prices[\"pear\"];" "The dictionary doesn't have the key pear."
+faulty "int result = numbers[7];" "There is no item at index 7 in a list of size 2."
+faulty "numbers[-3] += 3;" "There is no item at index -3 in a list of size 2."
+faulty "int result = prices[\"pear\"];" "There is no key 'pear' in the dictionary."
 [ -z "${GODOT_MONO:-}" ] || expect csharp "C# hears the signal, trips: 2"
 exit $failed

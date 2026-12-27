@@ -306,8 +306,11 @@ impl Maker<'_, '_> {
         // GDScript has no `%=` for numbers with a fraction.
         let ty = self.ty(target.id).solid();
         let is_whole = ty == Type::Int && *self.ty(value.id) == Type::Int;
-        let is_written_twice = operator == Some(Operator::Remainder) && ty.is_number() && !is_whole;
-        let place = self.place(target, !lines.is_empty() || (is_written_twice && runs_something(target)));
+        let has_no_sign = operator == Some(Operator::Remainder) && ty.is_number() && !is_whole;
+        // GDScript works out the value first and then looks up the place, which the value's functions can have changed.
+        let changes_place = operator.is_some() && self.runs_own_code(value);
+        let is_written_twice = has_no_sign || changes_place;
+        let place = self.place(target, !lines.is_empty() || changes_place || (is_written_twice && runs_something(target)));
         let code = self.fitted(value).text;
         match operator {
             None => self.store(target, &place, &code),
@@ -317,6 +320,18 @@ impl Maker<'_, '_> {
             }
             Some(operator) => self.change_place(target, &place, operator, &code),
         }
+    }
+
+    /// Whether a value calls anything but Godot's global functions, which change nothing in the game.
+    fn runs_own_code(&self, value: &Value) -> bool {
+        let mut found = false;
+        walk::value(value, &mut |part| {
+            if let Part::Value(Value { kind: ValueKind::Call { function, .. }, .. }) = part {
+                found |= !matches!(self.notes.uses.get(&function.id), Some(Use::Global(_)));
+            }
+            !found
+        });
+        found
     }
 
     /// Makes code only to see what it needs, and forgets it.

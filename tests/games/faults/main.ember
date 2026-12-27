@@ -8,6 +8,9 @@ int zero = 0;
 int[] numbers = [1, 2];
 PackedInt32Array packed = PackedInt32Array([1, 2]);
 Dictionary<string, int> prices = { "apple": 3 };
+const int[] SIZES = [1, 2];
+int? maybe = 5;
+int[]? maybe_list = [1];
 int went_on = 0;
 int stopped = 0;
 
@@ -44,6 +47,10 @@ void ready() {
     expect(give_text() == "", "a function that gives text");
     expect(give_place() == Vector2.ZERO, "a function that gives a value of Godot");
     numbers.where(n => n / zero > 0);
+    past_a_constant();
+    expect(null_as_number() == 0, "a number that became null");
+    null_as_list();
+    expect(give_null() == 0, "giving a number that became null");
     in_lambda();
     after 0.05s in_after();
     int ticks = 0;
@@ -235,4 +242,45 @@ void in_lambda() {
 void in_after() {
     car.drive(1);
     went_on++;
+}
+
+void past_a_constant() {
+    int at = zero + 7;
+    print(SIZES[at]);
+    went_on++;
+}
+
+void forget() {
+    maybe = null;
+    maybe_list = null;
+}
+
+// The check says they are there, and a function in between takes them away.
+int null_as_number() {
+    maybe = 5;
+    if (maybe != null) {
+        forget();
+        int sure = maybe;
+        went_on++;
+        return 5 / sure + 1;
+    }
+    return 1;
+}
+
+void null_as_list() {
+    maybe_list = [1];
+    if (maybe_list != null) {
+        forget();
+        int[] sure_list = maybe_list;
+        went_on += sure_list.size() + 1;
+    }
+}
+
+int give_null() {
+    maybe = 5;
+    if (maybe != null) {
+        forget();
+        return maybe; // was null meanwhile
+    }
+    return 1;
 }
