@@ -60,7 +60,7 @@ void clockwork() {
     await next_frame();
     main.same("order", order, "[\"first\", \"second\", \"third\"]");
     clock.beat(4);
-    await 0.15s;
+    await 0.5s; // one round in a frame at most, and a browser on GitHub is slow
     main.same("every", clock.beats, 23);
     clock.log_text = "";
     clock.list_later([3, 2, 1]);

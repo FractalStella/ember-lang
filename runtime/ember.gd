@@ -412,11 +412,17 @@ static func text(value: Variant, format: String) -> String:
 
 # A copy without what was destroyed. Mostly nothing was, and looking first is much faster than a filter.
 static func living(list: Array) -> Array:
-	if not list.is_typed() or list.get_typed_builtin() == TYPE_OBJECT:
-		for item: Variant in list:
-			if typeof(item) == TYPE_OBJECT and not is_instance_valid(item):
-				return list.filter(func(one: Variant) -> bool: return typeof(one) != TYPE_OBJECT or is_instance_valid(one))
-	return list.duplicate()
+	return list.duplicate() if all_living(list) else list.filter(is_living)
+
+
+static func all_living(list: Array) -> bool:
+	if list.is_typed():
+		return list.get_typed_builtin() != TYPE_OBJECT or list.all(is_instance_valid)
+	return list.all(is_living)
+
+
+static func is_living(item: Variant) -> bool:
+	return typeof(item) != TYPE_OBJECT or is_instance_valid(item)
 
 
 static func where(list: Array, test: Callable) -> Array:
